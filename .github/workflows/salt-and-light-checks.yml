@@ -26,8 +26,12 @@ jobs:
           luac5.1 -p SaltAndLight/Core.lua
           luac5.1 -p SaltAndLight/Data.lua
           luac5.1 -p Tests/schema.lua
+          luac5.1 -p SaltAndLight/Speech.lua
+          luac5.1 -p Tests/speech.lua
       - name: Database migration checks
         run: lua5.1 Tests/schema.lua
+      - name: Narration sequence tests
+        run: lua5.1 Tests/speech.lua
       - name: Synthetic importer tests
         run: python3 -m unittest discover -s Tests -p 'test_*.py'
   official-webp:
@@ -75,3 +79,18 @@ jobs:
           python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip --sha256 "$SHA"
           python3 verify_webp.py /tmp/engwebp_vpl.zip /tmp/candidate.zip --sha256 "$SHA"
           echo "Smoke check against previously observed official archive digest only: independent pin confirmation, human review and live tests still required. No release uploaded."
+      - name: Record candidate metadata
+        run: |
+          mv /tmp/candidate.zip /tmp/SaltAndLight-v0.2.2-webp-candidate.zip
+          git rev-parse HEAD > /tmp/COMMIT.txt
+          sha256sum /tmp/SaltAndLight-v0.2.2-webp-candidate.zip > /tmp/SHA256.txt
+      - name: Upload development candidate for owner playtest
+        uses: actions/upload-artifact@v4
+        with:
+          name: SaltAndLight-WEBP-playtest
+          path: |
+            /tmp/SaltAndLight-v0.2.2-webp-candidate.zip
+            /tmp/COMMIT.txt
+            /tmp/SHA256.txt
+          retention-days: 7
+          if-no-files-found: error
