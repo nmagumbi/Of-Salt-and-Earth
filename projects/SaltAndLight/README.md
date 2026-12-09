@@ -1,5 +1,5 @@
 # Salt & Light
 
-Free offline Bible study for WoW Forever, interface 16001. Current development baseline: v0.2.0-alpha. Seven KJV selections only; KJV rights vary by jurisdiction. The intended release translation is the public-domain World English Bible Protestant Edition (WEBP). Obtain the official dataset from https://ebible.org/Scriptures/engwebp_vpl.zip. The importer has not yet been validated against that archive. No telemetry or automatic public chat.
+Offline Bible study addon for World of Warcraft: Forever, target interface 16001. The review branch contains recovered v0.2.0 source plus v0.2.1-alpha review fixes. Only seven KJV development excerpts are bundled; this is NOT an approved public installable release. The complete World English Bible Protestant Edition (WEBP) is public domain: https://ebible.org/find/show.php?id=engwebp. KJV rights vary by jurisdiction; MIT applies to software only.
 
-Installation: exit WoW, back up WTF, place SaltAndLight in Interface/AddOns, launch and type /bible. Never upload SavedVariables. The public repository is a development workspace, not an approved CurseForge release.
+For alpha development, back up WTF, copy SaltAndLight into Interface/AddOns and type /bible. Do not publish the KJV alpha ZIP. See [source baseline](Documentation/SOURCE-BASELINE.md), [release gates](Documentation/RELEASE-GATES.md), [architecture](Documentation/ARCHITECTURE.md), [build instructions](BUILD-README.txt), and [live tests](Tests/LIVE-TESTS.md). No telemetry, automatic public chat, or credentials. Never upload SavedVariables.
