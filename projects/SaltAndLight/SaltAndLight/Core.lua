@@ -37,6 +37,7 @@ local function init()
     if type(db.last) ~= "string" then db.last = passages[1].id end
     if type(db.settings) ~= "table" then db.settings = {} end
     settings = db.settings
+    if addon.speech then addon.speech.configure(settings) end
     settings.font = clamp(tonumber(settings.font) or 16,12,24)
     settings.opacity = clamp(tonumber(settings.opacity) or 1,.65,1)
     settings.width = clamp(tonumber(settings.width) or 800,720,1200)
@@ -61,7 +62,7 @@ local function init()
 end
 local function recover(confirm)
     if db or not rejectionReason then print("Salt & Light: recovery is only available after saved data is rejected."); return end
-    if SaltAndLightRecoveryDB ~= nil then print("Salt & Light: a recovery archive already exists. No data changed. Back up WTF and use a compatible version to recover it."); return end
+    if SaltAndLightRecoveryDB ~= nil then print("Salt & Light: a recovery archive already exists. No data changed. Back up WTF, exit WoW, and safely export the previous archive before manually moving it out of the local recovery variable. Use a compatible version to recover it."); return end
     if not confirm then recoveryArmed=true; print("Salt & Light: recovery archives the entire rejected database locally and starts an empty journal. Back up WTF first. Type /bible recover confirm to proceed."); return end
     if not recoveryArmed then print("Salt & Light: first type /bible recover to read the instructions."); return end
     SaltAndLightRecoveryDB={original=SaltAndLightDB,reason=rejectionReason}
@@ -168,6 +169,10 @@ local function find()
     end
     syncSelectors(); rebuild()
 end
+local function followingPassage(p)
+    -- Independent of the reader's search results and tabs.
+    for i,entry in ipairs(passages) do if entry==p then return passages[i+1] end end
+end
 local function build()
     frame=CreateFrame("Frame","SaltAndLightFrame",UIParent,"BackdropTemplate"); frame:SetSize(settings.width,settings.height); frame:SetPoint("CENTER"); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true)
     frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",tile=false,edgeSize=24,insets={left=7,right=7,top=7,bottom=7}})
@@ -179,6 +184,8 @@ local function build()
     for i,m in ipairs({"Scripture","Study","Bookmarks","Journal"}) do tabs[m]=button(frame,m,100,18+(i-1)*104,-45,function() setMode(m,db.last) end) end
     button(frame,"Daily",70,440,-45,function() local d=tonumber(date("%j")) or 1; setMode("Scripture",passages[(d-1)%#passages+1].id) end)
     button(frame,"Reset",65,514,-45,function() setMode("Scripture",db.last) end)
+    button(frame,"Listen",61,583,-45,function() if addon.speech then addon.speech.listen(current,followingPassage) end end)
+    button(frame,"Stop",49,647,-45,function() if addon.speech then addon.speech.stop() end end)
     label(frame,"GameFontNormalSmall","Search",22,-85); searchBox=input(frame,230,75,-78); searchBox:SetScript("OnEnterPressed",function(self) self:ClearFocus(); find() end)
     button(frame,"Find",60,312,-78,find)
     testamentButton=button(frame,"All",58,380,-78,function() testament=(testament+1)%3; buildBooks(); syncSelectors(); rebuild() end)
@@ -249,4 +256,4 @@ local function diagnostics()
     print("Live test: open reader, use a synthetic note, bookmark, /reload, verify persistence. Diagnostics never print journal contents.")
 end
 SLASH_SALTANDLIGHT1="/saltlight"; SLASH_SALTANDLIGHT2="/bible"
-SlashCmdList.SALTANDLIGHT=function(msg) local cmd=trim(msg or ""):lower(); if cmd=="debug" or cmd=="test" then diagnostics(); return elseif cmd=="recover" or cmd=="recover confirm" then recover(cmd=="recover confirm"); return elseif cmd=="minimap" then if not db and not init() then return end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
+SlashCmdList.SALTANDLIGHT=function(msg) local cmd=trim(msg or ""):lower(); if addon.speech and addon.speech.command(cmd,current,followingPassage) then return elseif cmd=="debug" or cmd=="test" then diagnostics(); return elseif cmd=="recover" or cmd=="recover confirm" then recover(cmd=="recover confirm"); return elseif cmd=="minimap" then if not db and not init() then return end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
