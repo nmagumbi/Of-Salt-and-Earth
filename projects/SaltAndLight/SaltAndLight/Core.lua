@@ -12,9 +12,24 @@ local rank = {}; for i,b in ipairs(order) do rank[b]=i end
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 local function clamp(v,lo,hi) return math.max(lo, math.min(hi,v)) end
 local function plain(s) return (s or ""):gsub("|","||") end
+local SCHEMA_VERSION, warnedSchema = 1, false
+local function rejectSchema(reason)
+    if not warnedSchema then print("Salt & Light: saved data not loaded ("..reason.."). Back up WTF and use a compatible version."); warnedSchema=true end
+    return false
+end
 local function init()
-    if type(SaltAndLightDB) ~= "table" then SaltAndLightDB = {} end
-    db = SaltAndLightDB
+    local saved = SaltAndLightDB
+    if saved == nil then saved = {} end
+    if type(saved) ~= "table" then return rejectSchema("invalid database") end
+    local version = saved.schemaVersion
+    if version == nil then version = 0 end
+    if version ~= 0 and version ~= SCHEMA_VERSION then return rejectSchema("unsupported schema") end
+    for _,key in ipairs({"notes","bookmarks","settings"}) do
+        if saved[key] ~= nil and type(saved[key]) ~= "table" then return rejectSchema("invalid "..key) end
+    end
+    for _,value in pairs(saved.notes or {}) do if type(value) ~= "string" then return rejectSchema("invalid note") end end
+    SaltAndLightDB = saved
+    db = saved
     if type(db.notes) ~= "table" then db.notes = {} end
     if type(db.bookmarks) ~= "table" then db.bookmarks = {} end
     if type(db.last) ~= "string" then db.last = passages[1].id end
@@ -38,6 +53,8 @@ local function init()
         local b,c=p.ref:match("^(.-)%s+(%d+)")
         p.book=b=="Psalm" and "Psalms" or b; p.chapter=tonumber(c) or 1
     end
+    db.schemaVersion=SCHEMA_VERSION
+    return true
 end
 local function saveNote()
     if db and current and note and not loadingNote then
@@ -119,8 +136,7 @@ local function rebuild(preferred,verse)
     for _,p in ipairs(passages) do
         local r=rank[p.book] or 99; local valid=(testament==0 or testament==1 and r<=39 or testament==2 and r>39) and (bookIndex==0 or p.book==books[bookIndex]) and (chapterIndex==0 or p.chapter==chapters[chapterIndex])
         if mode=="Bookmarks" then valid=valid and db.bookmarks[p.id] elseif mode=="Journal" then valid=valid and type(db.notes[p.id])=="string" and db.notes[p.id]~="" elseif mode=="Study" and full then valid=valid and addon.studyIDs and addon.studyIDs[p.id] end
-        local hay=(p.ref.." "..(p.title or "").." "..p.text):lower()
-        if valid and (q=="" or hay:find(q,1,true)) then matches[#matches+1]=p; if p.id==preferred then chosen=#matches end end
+        if valid and (q=="" or (p.ref.." "..(p.title or "").." "..p.text):lower():find(q,1,true)) then matches[#matches+1]=p; if p.id==preferred then chosen=#matches end end
     end
     render(chosen,verse)
 end
@@ -186,7 +202,7 @@ local function build()
     updateAppearance(); buildBooks(); syncSelectors(); mode="Scripture"; tabs.Scripture:Disable(); frame:Hide()
 end
 local function toggle(msg)
-    if not db then init() end; if not frame then build() end; msg=trim(msg or "")
+    if not db and not init() then return end; if not frame then build() end; msg=trim(msg or "")
     if frame:IsShown() and msg=="" then frame:Hide(); return end
     frame:Show(); if msg~="" then setMode("Scripture"); searchBox:SetText(msg); find() elseif not current then setMode("Scripture",db.last) end
 end
@@ -204,6 +220,6 @@ local function buildMini()
     if settings.hideMinimap then mini:Hide() end
 end
 local loader=CreateFrame("Frame"); loader:RegisterEvent("ADDON_LOADED"); loader:RegisterEvent("PLAYER_LOGIN"); loader:RegisterEvent("PLAYER_LOGOUT")
-loader:SetScript("OnEvent",function(self,event,arg) if event=="ADDON_LOADED" and arg==name then init(); self:UnregisterEvent("ADDON_LOADED") elseif event=="PLAYER_LOGIN" then if not db then init() end; buildMini() elseif event=="PLAYER_LOGOUT" then saveNote() end end)
+loader:SetScript("OnEvent",function(self,event,arg) if event=="ADDON_LOADED" and arg==name then init(); self:UnregisterEvent("ADDON_LOADED") elseif event=="PLAYER_LOGIN" then if not db and not init() then return end; buildMini() elseif event=="PLAYER_LOGOUT" then saveNote() end end)
 SLASH_SALTANDLIGHT1="/saltlight"; SLASH_SALTANDLIGHT2="/bible"
-SlashCmdList.SALTANDLIGHT=function(msg) if trim(msg or ""):lower()=="minimap" then if not db then init() end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
+SlashCmdList.SALTANDLIGHT=function(msg) if trim(msg or ""):lower()=="minimap" then if not db and not init() then return end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
