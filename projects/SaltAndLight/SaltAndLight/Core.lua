@@ -41,8 +41,8 @@ local function init()
     if addon.speech then addon.speech.configure(settings) end
     settings.font = clamp(tonumber(settings.font) or 16,12,24)
     settings.opacity = clamp(tonumber(settings.opacity) or 1,.65,1)
-    settings.width = clamp(tonumber(settings.width) or 800,720,1200)
-    settings.height = clamp(tonumber(settings.height) or 600,540,900)
+    settings.width = clamp(tonumber(settings.width) or 620,480,1200)
+    settings.height = clamp(tonumber(settings.height) or 560,380,900)
     if type(settings.minimapAngle) ~= "number" then settings.minimapAngle=210 end
     if full and not db.webpMigrated then
         local migration={ ["matthew-5-13-16"]="webp-mat-5",["psalm-23"]="webp-psa-23",["john-13-34-35"]="webp-jhn-13",["galatians-5-22-23"]="webp-gal-5",["philippians-2-3-4"]="webp-php-2",["matthew-11-28-30"]="webp-mat-11",["ephesians-6-10-18"]="webp-eph-6" }
@@ -78,6 +78,12 @@ end
 local function button(parent,text,w,x,y,click)
     local b=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate"); b:SetSize(w,25); b:SetPoint("TOPLEFT",x,y); b:SetText(text); b:SetScript("OnClick",click); return b
 end
+local function quietButton(parent,text,w,x,y,click)
+    local b=CreateFrame("Button",nil,parent); b:SetSize(w,28); b:SetPoint("TOPLEFT",x,y)
+    local fs=b:CreateFontString(nil,"ARTWORK","GameFontNormal"); fs:SetPoint("CENTER"); b:SetFontString(fs)
+    b:SetNormalFontObject(GameFontNormal); b:SetHighlightFontObject(GameFontHighlight); b:SetDisabledFontObject(GameFontDisable)
+    b:SetText(text); b:SetScript("OnClick",click); return b
+end
 local function input(parent,w,x,y)
     local e=CreateFrame("EditBox",nil,parent,"InputBoxTemplate"); e:SetSize(w,25); e:SetPoint("TOPLEFT",x,y); e:SetAutoFocus(false)
     e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end); return e
@@ -108,7 +114,7 @@ local function renderText(p, verse)
 end
 local function resizePage()
     if not body or not scroll then return end
-    page:SetWidth(math.max(100,scroll:GetWidth())); body:SetWidth(math.max(90,scroll:GetWidth()-8))
+    page:SetWidth(math.max(100,scroll:GetWidth())); body:SetWidth(math.min(630,math.max(90,scroll:GetWidth()-8)))
     page:SetHeight(math.max(40,body:GetStringHeight()+16)); scroll:SetVerticalScroll(clamp(scroll:GetVerticalScroll(),0,math.max(0,page:GetHeight()-scroll:GetHeight())))
 
 end
@@ -191,7 +197,7 @@ local function choose(title,items,selected,callback)
         picker.title=label(picker,"GameFontNormalLarge","",18,-16)
         local close=CreateFrame("Button",nil,picker,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT",-4,-4)
         picker.rows={}
-        for i=1,10 do picker.rows[i]=button(picker,"",250,20,-44-(i-1)*27,function(self) local n=self.choice; if n then local cb=picker.callback; picker:Hide(); cb(n) end end) end
+        for i=1,10 do picker.rows[i]=quietButton(picker,"",250,20,-44-(i-1)*27,function(self) local n=self.choice; if n then local cb=picker.callback; picker:Hide(); cb(n) end end) end
         local function draw()
             local pages=math.max(1,math.ceil(#picker.items/10)); picker.page=clamp(picker.page,1,pages)
             for i,b in ipairs(picker.rows) do local n=(picker.page-1)*10+i; local value=picker.items[n]; b.choice=value and n or nil; if value then b:SetText(tostring(value)); b:Show(); if n==picker.selected then b:Disable() else b:Enable() end else b:Hide() end end
@@ -202,7 +208,7 @@ local function choose(title,items,selected,callback)
         button(picker,"Next",75,195,-325,function() picker.page=picker.page+1; draw() end)
         picker.counter=label(picker,"GameFontHighlightSmall","",130,-332)
     end
-    picker:ClearAllPoints(); picker:SetPoint("TOP",frame,"TOP",0,-66)
+    picker:ClearAllPoints(); picker:SetPoint("TOP",frame,"TOP",0,-76)
     picker.title:SetText(title); picker.items=items; picker.selected=selected; picker.page=math.max(1,math.ceil(selected/10)); picker.callback=callback; picker.draw(); picker:Show()
 end
 local function build()
@@ -213,7 +219,7 @@ local function build()
     local close=CreateFrame("Button",nil,frame,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT",-4,-4)
     if UISpecialFrames then table.insert(UISpecialFrames,"SaltAndLightFrame") end
     -- Passage selector: choose book, then chapter. Search and secondary tools live in More.
-    local nav=button(frame,"Choose passage",180,22,-45,function()
+    local nav=quietButton(frame,"Choose passage",230,12,-43,function()
         local all={}; local seen={}
         for _,p in ipairs(passages) do if not seen[p.book] then seen[p.book]=true; all[#all+1]=p.book end end
         table.sort(all,function(a,b) return (rank[a] or 99)<(rank[b] or 99) end)
@@ -239,7 +245,7 @@ local function build()
         local id=current.id; db.bookmarks[id]=not db.bookmarks[id] or nil
         if mode=="Bookmarks" then rebuild(id) else mark:SetText(db.bookmarks[id] and "Remove bookmark" or "Bookmark passage") end
     end); mark:Hide()
-    local more=button(frame,"More",62,0,-45,function()
+    local more=quietButton(frame,"More",62,0,-43,function()
         local actions={"Find Scripture","Journal",current and db.bookmarks[current.id] and "Remove bookmark" or "Bookmark passage","Saved bookmarks","Reader settings","Return to reading"}
         choose("More",actions,0,function(n)
             if n==1 then setMode("Scripture",db.last); searchPanel:Show(); searchBox:SetFocus()
@@ -249,20 +255,20 @@ local function build()
             elseif n==5 then addon.toggleReaderSettings()
             elseif n==6 then setMode("Scripture",db.last) end
         end)
-    end); more:ClearAllPoints(); more:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-24,-45)
-    heading=label(frame,"GameFontNormalLarge","",24,-91)
-    local reading=CreateFrame("Frame",nil,frame); reading:SetPoint("TOPLEFT",24,-119); reading:SetPoint("BOTTOMRIGHT",-24,64)
+    end); more:ClearAllPoints(); more:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-24,-43)
+    heading=nav
+    local reading=CreateFrame("Frame",nil,frame); reading:SetPoint("TOPLEFT",24,-83); reading:SetPoint("BOTTOMRIGHT",-24,64)
     scroll=CreateFrame("ScrollFrame",nil,reading,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",0,0); scroll:SetPoint("BOTTOMRIGHT",-25,0)
     page=CreateFrame("Frame",nil,scroll); page:SetSize(600,40); scroll:SetScrollChild(page)
-    body=label(page,"GameFontHighlight","",0,0); body:SetWidth(590); body:SetJustifyH("LEFT"); body:SetJustifyV("TOP"); body:SetTextColor(.95,.92,.86); body:SetSpacing(6); body:SetWordWrap(true)
+    body=label(page,"GameFontHighlight","",0,0); body:ClearAllPoints(); body:SetPoint("TOP",page,"TOP",0,0); body:SetWidth(590); body:SetJustifyH("LEFT"); body:SetJustifyV("TOP"); body:SetTextColor(.95,.92,.86); body:SetSpacing(6); body:SetWordWrap(true)
     local footer=CreateFrame("Frame",nil,frame); footer:SetPoint("BOTTOMLEFT",22,21); footer:SetPoint("BOTTOMRIGHT",-22,21); footer:SetHeight(28)
-    local previous=button(footer,"Previous",82,0,0,function()
+    local previous=quietButton(footer,"Previous",82,0,0,function()
         if position>1 then render(position-1) elseif mode=="Scripture" and current then for i,p in ipairs(passages) do if p==current and i>1 then setMode("Scripture",passages[i-1].id); break end end end
     end)
-    local next=button(footer,"Next",82,0,0,function()
+    local next=quietButton(footer,"Next",82,0,0,function()
         if position<#matches then render(position+1) elseif mode=="Scripture" and current then local p=followingPassage(current); if p then setMode("Scripture",p.id) end end
     end); next:ClearAllPoints(); next:SetPoint("RIGHT",footer,"RIGHT",0,0)
-    local play=button(footer,"Listen",96,0,0,function()
+    local play=quietButton(footer,"Listen",96,0,0,function()
         if addon.speech then
             if addon.speech.isActive and addon.speech.isActive() then addon.speech.stop()
             else addon.speech.listen(current,followingPassage,tonumber(verseBox:GetText())) end
@@ -277,14 +283,14 @@ local function build()
     local x=CreateFrame("Button",nil,options,"UIPanelCloseButton"); x:SetPoint("TOPRIGHT",-4,-4)
     fontButton=button(options,"Text",125,18,-48,function() settings.font=settings.font>=24 and 12 or settings.font+2; updateAppearance() end)
     opacityButton=button(options,"Opacity",140,150,-48,function() settings.opacity=settings.opacity<=.66 and 1 or math.max(.65,settings.opacity-.1); updateAppearance() end)
-    button(options,"Window size",125,18,-80,function() if settings.width>=1000 then settings.width,settings.height=720,540 elseif settings.width<800 then settings.width,settings.height=800,600 else settings.width,settings.height=1000,740 end; frame:SetSize(settings.width,settings.height); resizePage() end)
+    button(options,"Window size",125,18,-80,function() if settings.width>=780 then settings.width,settings.height=520,480 elseif settings.width<650 then settings.width,settings.height=650,580 else settings.width,settings.height=780,680 end; frame:SetSize(settings.width,settings.height); resizePage() end)
     button(options,"Captions on/off",140,150,-80,function() if addon.speech then addon.speech.command("audio captions "..(settings.ttsCaptions==false and "on" or "off")) end end)
     button(options,"Continuous on/off",140,18,-112,function() if addon.speech then addon.speech.command("audio continuous "..(settings.ttsContinuous and "off" or "on")) end end)
     button(options,"Audio help",125,165,-112,function() if addon.speech then addon.speech.command("audio") end end)
     label(options,"GameFontHighlightSmall","Voice, rate and volume: /bible audio",18,-157)
     options:Hide(); addon.toggleReaderSettings=function() if options:IsShown() then options:Hide() else options:Show() end end
     if frame.SetResizable and frame.StartSizing and frame.StopMovingOrSizing and (frame.SetResizeBounds or (frame.SetMinResize and frame.SetMaxResize)) then
-        frame:SetResizable(true); if frame.SetResizeBounds then frame:SetResizeBounds(720,540,1200,900) elseif frame.SetMinResize then frame:SetMinResize(720,540); if frame.SetMaxResize then frame:SetMaxResize(1200,900) end end
+        frame:SetResizable(true); if frame.SetResizeBounds then frame:SetResizeBounds(480,380,1200,900) elseif frame.SetMinResize then frame:SetMinResize(480,380); if frame.SetMaxResize then frame:SetMaxResize(1200,900) end end
         local grip=CreateFrame("Button",nil,frame); grip:SetSize(18,18); grip:SetPoint("BOTTOMRIGHT",-6,6); grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"); grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"); grip:RegisterForDrag("LeftButton"); grip:SetScript("OnDragStart",function() frame:StartSizing("BOTTOMRIGHT") end); grip:SetScript("OnDragStop",function() frame:StopMovingOrSizing(); settings.width,settings.height=frame:GetWidth(),frame:GetHeight(); resizePage() end)
     end
     frame:SetScript("OnSizeChanged",function() resizePage() end); frame:SetScript("OnHide",function() saveNote(); if picker then picker:Hide() end; options:Hide(); searchPanel:Hide(); searchBox:ClearFocus() end)
