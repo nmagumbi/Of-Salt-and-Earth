@@ -117,15 +117,12 @@ addon.onSpeechCaption=function(p,segment)
     if frame and frame:IsShown() and current and body then body:SetText(renderText(current,verseBox and tonumber(verseBox:GetText()))); resizePage() end
 end
 local function updateAppearance()
-    frame:SetBackdropColor(.12,.085,.055,settings.opacity)
+    frame:SetBackdropColor(.10,.09,.075,settings.opacity)
     local f=body:GetFont(); if f then body:SetFont(f,settings.font,"") end
     fontButton:SetText("Text "..settings.font); opacityButton:SetText("Opacity "..math.floor(settings.opacity*100+.5).."%")
     resizePage()
 end
-local function syncSelectors()
-    testamentButton:SetText(testament==0 and "All" or testament==1 and "Old" or "New")
-    bookButton:SetText(books[bookIndex] or "All books"); chapterButton:SetText(chapters[chapterIndex] and ("Ch. "..chapters[chapterIndex]) or "All ch.")
-end
+local function syncSelectors() end
 local function buildBooks()
     books={}; local seen={}
     for _,p in ipairs(passages) do
@@ -144,9 +141,9 @@ local function render(index,verse)
     saveNote(); position=index or 1; current=matches[position]; loadingNote=true
     if verseBox then verseBox:SetText(verse and tostring(verse) or "") end
     if not current then
-        heading:SetText("No matching readings"); body:SetText("Try a different search or selector."); prompt:SetText(""); mark:Disable(); status:SetText("0 results")
+        heading:SetText("No matching passages"); body:SetText("Choose a book or search for another passage."); mark:Disable(); status:SetText("No results")
     else
-        db.last=current.id; heading:SetText(plain(current.ref).."  |cffd0ad72("..translation..")|r  "..plain(current.title or "")); body:SetText(renderText(current,verse)); prompt:SetText(plain(current.prompt or "What does this passage teach, and how can I respond in faith?")); mark:Enable(); mark:SetText(db.bookmarks[current.id] and "Unbookmark" or "Bookmark"); status:SetText(position.." / "..#matches.." readings")
+        db.last=current.id; heading:SetText(plain(current.ref).."  |cffb7ab97"..translation.."|r"); body:SetText(renderText(current,verse)); mark:Enable(); mark:SetText(db.bookmarks[current.id] and "Remove bookmark" or "Bookmark passage"); status:SetText(mode=="Scripture" and "" or mode)
     end
     loadingNote=false; scroll:SetVerticalScroll(0); resizePage()
     if verse and current then
@@ -205,44 +202,75 @@ local function choose(title,items,selected,callback)
         button(picker,"Next",75,195,-325,function() picker.page=picker.page+1; draw() end)
         picker.counter=label(picker,"GameFontHighlightSmall","",130,-332)
     end
-    picker:ClearAllPoints(); picker:SetPoint("TOPLEFT",frame,"TOPLEFT",390,-105)
+    picker:ClearAllPoints(); picker:SetPoint("TOP",frame,"TOP",0,-66)
     picker.title:SetText(title); picker.items=items; picker.selected=selected; picker.page=math.max(1,math.ceil(selected/10)); picker.callback=callback; picker.draw(); picker:Show()
 end
 local function build()
     frame=CreateFrame("Frame","SaltAndLightFrame",UIParent,"BackdropTemplate"); frame:SetSize(settings.width,settings.height); frame:SetPoint("CENTER"); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true)
     frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",tile=false,edgeSize=24,insets={left=7,right=7,top=7,bottom=7}})
     local drag=CreateFrame("Frame",nil,frame); drag:SetPoint("TOPLEFT",14,-8); drag:SetPoint("TOPRIGHT",-45,-8); drag:SetHeight(34); drag:EnableMouse(true); drag:RegisterForDrag("LeftButton"); drag:SetScript("OnDragStart",function() frame:StartMoving() end); drag:SetScript("OnDragStop",function() frame:StopMovingOrSizing() end)
-    local logo=drag:CreateTexture(nil,"ARTWORK"); logo:SetSize(27,27); logo:SetPoint("LEFT",0,0); logo:SetTexture(iconPath)
-    label(drag,"GameFontNormalLarge","Of Salt and Earth",34,-8); label(drag,"GameFontHighlightSmall",full and "WEBP candidate • Offline" or "Alpha • 7 KJV readings",210,-12)
+    label(drag,"GameFontNormalSmall","Of Salt and Earth",8,-10)
     local close=CreateFrame("Button",nil,frame,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT",-4,-4)
     if UISpecialFrames then table.insert(UISpecialFrames,"SaltAndLightFrame") end
-    for i,m in ipairs({"Scripture","Study","Bookmarks"}) do tabs[m]=button(frame,m,100,18+(i-1)*104,-45,function() setMode(m,db.last) end) end
-    button(frame,"Daily",70,330,-45,function() local d=tonumber(date("%j")) or 1; setMode("Scripture",passages[(d-1)%#passages+1].id) end)
-    button(frame,"Reset",65,404,-45,function() setMode("Scripture",db.last) end)
-    button(frame,"Journal",84,473,-45,function() addon.journal.open(current,frame) end)
-    button(frame,"Settings",91,561,-45,function() addon.toggleReaderSettings() end)
-    label(frame,"GameFontNormalSmall","Search",22,-85); searchBox=input(frame,230,75,-78); searchBox:SetScript("OnEnterPressed",function(self) self:ClearFocus(); find() end)
-    button(frame,"Find",60,312,-78,find)
-    testamentButton=button(frame,"All",58,380,-78,function() choose("Testament",{"All","Old Testament","New Testament"},testament+1,function(n) testament=n-1; buildBooks(); syncSelectors(); rebuild() end) end)
-    bookButton=button(frame,"All books",132,443,-78,function() local choices={"All books"}; for _,v in ipairs(books) do choices[#choices+1]=v end; choose("Choose book",choices,bookIndex+1,function(n) bookIndex=n-1; buildChapters(); syncSelectors(); rebuild() end) end)
-    chapterButton=button(frame,"All ch.",74,580,-78,function() local choices={"All chapters"}; for _,v in ipairs(chapters) do choices[#choices+1]=v end; choose("Choose chapter",choices,chapterIndex+1,function(n) chapterIndex=n-1; syncSelectors(); rebuild() end) end)
-    verseBox=input(frame,40,22,-111); verseBox:SetNumeric(true); verseBox:SetMaxLetters(3); verseBox:SetScript("OnEnterPressed",function(self) self:ClearFocus(); render(position,tonumber(self:GetText())) end)
-    button(frame,"Verse",58,68,-111,function() render(position,tonumber(verseBox:GetText())) end)
-    label(frame,"GameFontHighlightSmall","Choose book/chapter or search a reference: John 13:34",134,-119)
-    heading=label(frame,"GameFontNormalLarge","",22,-148)
-    local reading=CreateFrame("Frame",nil,frame,"BackdropTemplate"); reading:SetPoint("TOPLEFT",16,-171); reading:SetPoint("BOTTOMRIGHT",-16,105); reading:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=3,right=3,top=3,bottom=3}}); reading:SetBackdropColor(.24,.18,.10,.95); reading:SetBackdropBorderColor(.58,.39,.16,1)
-    scroll=CreateFrame("ScrollFrame",nil,reading,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",12,-10); scroll:SetPoint("BOTTOMRIGHT",-28,10)
+    -- Passage selector: choose book, then chapter. Search and secondary tools live in More.
+    local nav=button(frame,"Choose passage",180,22,-45,function()
+        local all={}; local seen={}
+        for _,p in ipairs(passages) do if not seen[p.book] then seen[p.book]=true; all[#all+1]=p.book end end
+        table.sort(all,function(a,b) return (rank[a] or 99)<(rank[b] or 99) end)
+        local selected=1; for i,b in ipairs(all) do if current and b==current.book then selected=i end end
+        choose("Book",all,selected,function(n)
+            local b=all[n]; local list,ids={},{}
+            for _,p in ipairs(passages) do if p.book==b then list[#list+1]=p.chapter; ids[#ids+1]=p.id end end
+            local ch=1; for i,v in ipairs(list) do if current and current.book==b and v==current.chapter then ch=i end end
+            choose(b,list,ch,function(k) setMode("Scripture",ids[k]) end)
+        end)
+    end)
+    local searchPanel=CreateFrame("Frame",nil,frame,"BackdropTemplate"); searchPanel:SetSize(360,94); searchPanel:SetPoint("TOP",frame,"TOP",0,-74); searchPanel:SetFrameLevel(frame:GetFrameLevel()+20)
+    searchPanel:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=7,right=7,top=7,bottom=7}}); searchPanel:SetBackdropColor(.10,.09,.075,1)
+    label(searchPanel,"GameFontNormal","Find a passage or word",18,-15)
+    local sc=CreateFrame("Button",nil,searchPanel,"UIPanelCloseButton"); sc:SetPoint("TOPRIGHT",-4,-4)
+    searchBox=input(searchPanel,238,22,-43); searchBox:SetScript("OnEnterPressed",function(self) self:ClearFocus(); searchPanel:Hide(); find() end)
+    button(searchPanel,"Find",65,270,-43,function() searchBox:ClearFocus(); searchPanel:Hide(); find() end)
+    searchPanel:Hide()
+    -- The verse entry remains internal so slash references and listen-from-verse retain behavior.
+    verseBox=input(frame,40,22,-111); verseBox:SetNumeric(true); verseBox:SetMaxLetters(3); verseBox:Hide()
+    mark=button(frame,"Bookmark passage",120,0,0,function()
+        if not current then return end
+        local id=current.id; db.bookmarks[id]=not db.bookmarks[id] or nil
+        if mode=="Bookmarks" then rebuild(id) else mark:SetText(db.bookmarks[id] and "Remove bookmark" or "Bookmark passage") end
+    end); mark:Hide()
+    local more=button(frame,"More",62,0,-45,function()
+        local actions={"Find Scripture","Journal",current and db.bookmarks[current.id] and "Remove bookmark" or "Bookmark passage","Saved bookmarks","Reader settings","Return to reading"}
+        choose("More",actions,0,function(n)
+            if n==1 then searchPanel:Show(); searchBox:SetFocus()
+            elseif n==2 then addon.journal.open(current,frame)
+            elseif n==3 and current then mark:GetScript("OnClick")()
+            elseif n==4 then setMode("Bookmarks",db.last)
+            elseif n==5 then addon.toggleReaderSettings()
+            elseif n==6 then setMode("Scripture",db.last) end
+        end)
+    end); more:ClearAllPoints(); more:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-24,-45)
+    heading=label(frame,"GameFontNormalLarge","",24,-91)
+    local reading=CreateFrame("Frame",nil,frame); reading:SetPoint("TOPLEFT",24,-119); reading:SetPoint("BOTTOMRIGHT",-24,64)
+    scroll=CreateFrame("ScrollFrame",nil,reading,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",0,0); scroll:SetPoint("BOTTOMRIGHT",-25,0)
     page=CreateFrame("Frame",nil,scroll); page:SetSize(600,40); scroll:SetScrollChild(page)
-    body=label(page,"GameFontHighlight","",0,0); body:SetWidth(590); body:SetJustifyH("LEFT"); body:SetJustifyV("TOP"); body:SetTextColor(1,.94,.81); body:SetSpacing(5); body:SetWordWrap(true)
-    local refLabel=frame:CreateFontString(nil,"OVERLAY","GameFontNormal"); refLabel:SetPoint("BOTTOMLEFT",22,88); refLabel:SetText("Reflection (original commentary)")
-    prompt=frame:CreateFontString(nil,"OVERLAY","GameFontHighlight"); prompt:SetPoint("TOPLEFT",refLabel,"BOTTOMLEFT",0,-5); prompt:SetPoint("TOPRIGHT",frame,"BOTTOMRIGHT",-25,70); prompt:SetJustifyH("LEFT"); prompt:SetHeight(34); prompt:SetJustifyV("TOP")
-    local footer=CreateFrame("Frame",nil,frame); footer:SetPoint("BOTTOMLEFT",18,23); footer:SetPoint("BOTTOMRIGHT",-18,23); footer:SetHeight(26)
-    button(footer,"Previous",76,0,0,function() if position>1 then render(position-1) elseif mode=="Scripture" and current then for i,p in ipairs(passages) do if p==current and i>1 then setMode("Scripture",passages[i-1].id); break end end end end); button(footer,"Next",58,80,0,function() if position<#matches then render(position+1) elseif mode=="Scripture" and current then local p=followingPassage(current); if p then setMode("Scripture",p.id) end end end)
-    mark=button(footer,"Bookmark",98,142,0,function() if not current then return end; local id=current.id; db.bookmarks[id]=not db.bookmarks[id] or nil; if mode=="Bookmarks" then rebuild(id) else mark:SetText(db.bookmarks[id] and "Unbookmark" or "Bookmark") end end)
-    button(footer,"Listen",73,244,0,function() if addon.speech then addon.speech.listen(current,followingPassage,tonumber(verseBox:GetText())) end end)
-    button(footer,"Stop",62,321,0,function() if addon.speech then addon.speech.stop() end end)
-    button(footer,"Journal",83,387,0,function() addon.journal.open(current,frame) end)
-    status=label(footer,"GameFontHighlightSmall","",485,-7)
+    body=label(page,"GameFontHighlight","",0,0); body:SetWidth(590); body:SetJustifyH("LEFT"); body:SetJustifyV("TOP"); body:SetTextColor(.95,.92,.86); body:SetSpacing(6); body:SetWordWrap(true)
+    local footer=CreateFrame("Frame",nil,frame); footer:SetPoint("BOTTOMLEFT",22,21); footer:SetPoint("BOTTOMRIGHT",-22,21); footer:SetHeight(28)
+    local previous=button(footer,"Previous",82,0,0,function()
+        if position>1 then render(position-1) elseif mode=="Scripture" and current then for i,p in ipairs(passages) do if p==current and i>1 then setMode("Scripture",passages[i-1].id); break end end end
+    end)
+    local next=button(footer,"Next",82,0,0,function()
+        if position<#matches then render(position+1) elseif mode=="Scripture" and current then local p=followingPassage(current); if p then setMode("Scripture",p.id) end end
+    end); next:ClearAllPoints(); next:SetPoint("RIGHT",footer,"RIGHT",0,0)
+    local play=button(footer,"Listen",96,0,0,function()
+        if addon.speech then
+            if addon.speech.isActive and addon.speech.isActive() then addon.speech.stop()
+            else addon.speech.listen(current,followingPassage,tonumber(verseBox:GetText())) end
+        end
+    end); play:ClearAllPoints(); play:SetPoint("CENTER",footer,"CENTER",0,0)
+    addon.onSpeechState=function(active) play:SetText(active and "Stop" or "Listen") end
+    if addon.speech and addon.speech.isActive then addon.onSpeechState(addon.speech.isActive()) end
+    status=label(footer,"GameFontHighlightSmall","",90,-6); status:Hide()
     local options=CreateFrame("Frame",nil,UIParent,"BackdropTemplate"); options:SetSize(320,235); options:SetFrameStrata("DIALOG"); options:SetClampedToScreen(true); options:SetPoint("CENTER")
     options:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=6,right=6,top=6,bottom=6}}); options:SetBackdropColor(.10,.075,.045,.98)
     label(options,"GameFontNormalLarge","Reader settings",18,-17)
@@ -259,8 +287,8 @@ local function build()
         frame:SetResizable(true); if frame.SetResizeBounds then frame:SetResizeBounds(720,540,1200,900) elseif frame.SetMinResize then frame:SetMinResize(720,540); if frame.SetMaxResize then frame:SetMaxResize(1200,900) end end
         local grip=CreateFrame("Button",nil,frame); grip:SetSize(18,18); grip:SetPoint("BOTTOMRIGHT",-6,6); grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"); grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"); grip:RegisterForDrag("LeftButton"); grip:SetScript("OnDragStart",function() frame:StartSizing("BOTTOMRIGHT") end); grip:SetScript("OnDragStop",function() frame:StopMovingOrSizing(); settings.width,settings.height=frame:GetWidth(),frame:GetHeight(); resizePage() end)
     end
-    frame:SetScript("OnSizeChanged",function() resizePage() end); frame:SetScript("OnHide",function() saveNote(); if picker then picker:Hide() end; options:Hide(); searchBox:ClearFocus() end)
-    updateAppearance(); buildBooks(); syncSelectors(); mode="Scripture"; tabs.Scripture:Disable(); frame:Hide()
+    frame:SetScript("OnSizeChanged",function() resizePage() end); frame:SetScript("OnHide",function() saveNote(); if picker then picker:Hide() end; options:Hide(); searchPanel:Hide(); searchBox:ClearFocus() end)
+    updateAppearance(); buildBooks(); syncSelectors(); mode="Scripture"; frame:Hide()
 end
 local function toggle(msg)
     if not db and not init() then return end; if not frame then build() end; msg=trim(msg or "")
