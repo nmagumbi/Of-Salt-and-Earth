@@ -2,10 +2,11 @@
 ## Title: Salt & Light
 ## Notes: Offline Scripture, study and private reflections. Alpha edition.
 ## Author: Salt & Light project
-## Version: 0.2.1-alpha
+## Version: 0.2.2-alpha
 ## X-Scripture: KJV development excerpts; rights vary by jurisdiction; not release text.
 ## X-License: MIT (software only)
 ## SavedVariables: SaltAndLightDB, SaltAndLightRecoveryDB
 ## IconTexture: Interface\AddOns\SaltAndLight\Icon
 Data.lua
+Speech.lua
 Core.lua
