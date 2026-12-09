@@ -22,3 +22,8 @@ Prior schema / fixture (synthetic, never private notes):
 
 Owner approval:
 Independent reviewer:
+
+## Additional checks
+- `/bible debug` or `/bible test`: record client version/interface, memory and sample search timing (no private note text). Run before and after opening the reader. These commands are diagnostic only, not automatic live test passes.
+- On a separate synthetic test profile with a backed-up WTF directory, reject unsupported schema and malformed notes; verify `/bible recover` alone changes nothing, then `/bible recover confirm` archives old data and creates a new journal. Reload, verify recovery archive persists. Never test destructive changes on your real journal.
+- Check font scaling for notes, small window and high UI scale; inspect empty official verse records and ranges. Record exact screenshots without private notes.
