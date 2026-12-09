@@ -1,0 +1,90 @@
+"""Independent comparison of candidate Lua data with the official VPL archive.
+Requires Python 3 and a Lua 5.1 interpreter. This check is not publication approval.
+"""
+import argparse, hashlib, re, subprocess, tempfile, zipfile
+from collections import defaultdict
+from pathlib import Path
+from build import ALIASES, BOOKS
+
+def verify(archive, candidate, lua, expected_sha):
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if digest.lower() != expected_sha.lower():
+        raise ValueError("Archive SHA-256 does not match the supplied trusted digest")
+    with zipfile.ZipFile(archive) as z:
+        members = [n for n in z.namelist() if Path(n).name == "engwebp_vpl.txt"]
+        if len(members) != 1:
+            raise ValueError("Expected one official VPL text file")
+        source = z.read(members[0])
+    # Independent reader of source rows; do not call the builder's parse function.
+    records = defaultdict(list)
+    seen = set()
+    for number, row in enumerate(source.decode("utf-8-sig").splitlines(), 1):
+        if not row.strip():
+            continue
+        match = re.fullmatch(r"(.+?)\s+([0-9]+):([0-9]+(?:[-–][0-9]+)?[a-z]?)\s+(.+)", row.strip())
+        if not match:
+            raise ValueError(f"Unrecognized source record {number}")
+        book, chapter, verse, words = match.groups()
+        code = ALIASES[book.upper().replace(" ", "").replace(".", "")]
+        key = (code, int(chapter), verse)
+        if key in seen:
+            raise ValueError(f"Duplicate verse {key}")
+        seen.add(key)
+        records[code, int(chapter)].append(verse + " " + words)
+    expected = []
+    expected_keys = {(code, n) for code, name, count in BOOKS for n in range(1, count + 1)}
+    if len(BOOKS) != 66 or len(expected_keys) != 1189 or set(records) != expected_keys:
+        raise ValueError("Source canon/chapter mismatch")
+    for code, name, count in BOOKS:
+        for chapter in range(1, count + 1):
+            expected.append(f"H\twebp-{code.lower()}-{chapter}\t{name} {chapter}\t{name}\n")
+            expected.extend(f"V\t{row}\n" for row in records[code, chapter])
+    with zipfile.ZipFile(candidate) as z:
+        names = z.namelist()
+        required = {"SaltAndLight/Core.lua", "SaltAndLight/Data.lua", "SaltAndLight/SaltAndLight.toc",
+                    "SaltAndLight/Icon.tga", "SaltAndLight/SCRIPTURE-NOTICE.txt",
+                    "SaltAndLight/README.txt", "SaltAndLight/LICENSE"}
+        if set(names) != required or len(names) != len(required) or z.testzip() is not None:
+            raise ValueError("Candidate ZIP structure or integrity mismatch")
+        notice = z.read("SaltAndLight/SCRIPTURE-NOTICE.txt").decode()
+        if digest not in notice or hashlib.sha256(source).hexdigest() not in notice:
+            raise ValueError("Source digest missing in notice")
+        toc = z.read("SaltAndLight/SaltAndLight.toc").decode()
+        readme = z.read("SaltAndLight/README.txt").decode()
+        if not all("WEBP" in v and "public domain" in v for v in (toc, readme, notice)):
+            raise ValueError("Missing translation rights notice")
+        data = z.read("SaltAndLight/Data.lua")
+    script = r'''
+local addon={}
+assert(loadfile(arg[1]))("SaltAndLight", addon)
+assert(addon.translation=="WEBP" and addon.fullBible==true)
+assert(#addon.passages==1189)
+for _,p in ipairs(addon.passages) do
+    io.write("H\t",p.id,"\t",p.ref,"\t",p.title,"\n")
+    for row in (p.text.."\n"):gmatch("([^\n]*)\n") do
+        if row~="" then io.write("V\t",row,"\n") end
+    end
+end
+'''
+    with tempfile.TemporaryDirectory() as d:
+        reader, payload = Path(d)/"read.lua", Path(d)/"Data.lua"
+        reader.write_text(script, encoding="utf-8")
+        payload.write_bytes(data)
+        result = subprocess.run([lua, str(reader), str(payload)], check=True, capture_output=True, timeout=120)
+    wanted = "".join(expected).encode("utf-8")
+    if result.stdout != wanted:
+        # Do not print Scripture or private information in CI logs.
+        raise ValueError("Generated Lua chapter/verse identifiers or text differ from the official source")
+    print(f"Verified 66 books, 1189 chapters, {len(seen)} verse records")
+    print(f"Source archive SHA-256: {digest}")
+    print(f"Candidate SHA-256: {hashlib.sha256(candidate.read_bytes()).hexdigest()}")
+    print("Automated comparison passed; independent human review and live tests still required.")
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("archive", type=Path)
+    p.add_argument("candidate", type=Path)
+    p.add_argument("--sha256", required=True, help="Digest of independently retrieved official archive")
+    p.add_argument("--lua", default="lua5.1")
+    a = p.parse_args()
+    verify(a.archive, a.candidate, a.lua, a.sha256)
