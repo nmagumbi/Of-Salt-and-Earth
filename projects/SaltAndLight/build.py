@@ -97,6 +97,7 @@ def parse(raw):
         if nums!=sorted(nums): raise ValueError(f'Verses out of order in {key}')
     return chapters,len(seen)
 def build(src,out):
+    archive_sha = hashlib.sha256(src.read_bytes()).hexdigest()
     with zipfile.ZipFile(src) as z:
         members=[n for n in z.namelist() if Path(n).name=='engwebp_vpl.txt']
         if len(members)!=1: raise ValueError('Expected exactly one engwebp_vpl.txt from the official WEBP archive')
@@ -108,16 +109,17 @@ def build(src,out):
             rows=chapters[code,c]; ref=f'{name} {c}'; body='\n\n'.join(v+' '+t for v,t in rows)
             data.append('    {id='+lua(f'webp-{code.lower()}-{c}')+', ref='+lua(ref)+', title='+lua(name)+', text='+lua(body)+', prompt='+lua('What does this chapter teach, and how can I respond in faith?')+'},')
     data.append('}')
-    manifest=f'World English Bible Protestant Edition (WEBP), public domain.\nSource: https://ebible.org/Scriptures/engwebp_vpl.zip\nSource text SHA-256: {hashlib.sha256(raw).hexdigest()}\n66 books; {len(chapters)} chapters; {verses} verse records.\nVerse words preserved from source; formatting is plain text.\nWorld English Bible is a trademark of eBible.org.\nhttps://ebible.org/bible/details.php?id=engwebp\n'
+    manifest=f'World English Bible Protestant Edition (WEBP), public domain.\nSource: https://ebible.org/Scriptures/engwebp_vpl.zip\nSource archive SHA-256: {archive_sha}\nSource text SHA-256: {hashlib.sha256(raw).hexdigest()}\n66 books; {len(chapters)} chapters; {verses} verse records.\nCandidate export; Scripture fidelity must be independently verified before release.\nWorld English Bible is a trademark of eBible.org.\nhttps://ebible.org/bible/details.php?id=engwebp\n'
     with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
         for n in ['Core.lua','SaltAndLight.toc','Icon.tga']:
             
             if n=='SaltAndLight.toc':
-                toc=(ROOT/'SaltAndLight'/n).read_text().replace('0.2.0-alpha','0.2.0-beta').replace('Alpha edition.','Complete WEBP edition.')
+                toc=(ROOT/'SaltAndLight'/n).read_text().replace('0.2.1-alpha','0.2.1-webp-candidate').replace('Alpha edition.','Unverified WEBP development candidate.').replace('KJV development excerpts; rights vary by jurisdiction; not release text.','World English Bible Protestant Edition (WEBP); public domain; https://ebible.org/Scriptures/engwebp_vpl.zip')
                 z.writestr('SaltAndLight/'+n,toc)
             else: z.write(ROOT/'SaltAndLight'/n,'SaltAndLight/'+n)
         z.writestr('SaltAndLight/Data.lua','\n'.join(data)+'\n')
         z.writestr('SaltAndLight/SCRIPTURE-NOTICE.txt',manifest)
+        z.writestr('SaltAndLight/README.txt','Development candidate, not approved for distribution. World English Bible Protestant Edition (WEBP), public domain. Source: https://ebible.org/Scriptures/engwebp_vpl.zip. See SCRIPTURE-NOTICE.txt.\n')
     print(f'Built {out}: {len(chapters)} chapters, {verses} verse records. Test in WoW Forever before publishing.')
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('archive',type=Path);p.add_argument('--out',type=Path,default=ROOT/'SaltAndLight-v0.2.0-beta.zip');a=p.parse_args();build(a.archive,a.out)
+    p=argparse.ArgumentParser();p.add_argument('archive',type=Path);p.add_argument('--out',type=Path,default=ROOT/'SaltAndLight-v0.2.1-webp-candidate.zip');a=p.parse_args();build(a.archive,a.out)
