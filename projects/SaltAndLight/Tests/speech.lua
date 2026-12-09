@@ -21,15 +21,18 @@ local p={id="synthetic-1",ref="Synthetic 1",text="1 "..string.rep("word ",150)..
 local nextp={id="synthetic-2",ref="Synthetic 2",text="1 More words."}
 local cfg={ttsRate=999,ttsVolume=999,ttsContinuous=true}
 speech.configure(cfg); assert(cfg.ttsRate==5 and cfg.ttsVolume==100)
-local captions={}; addon.onSpeechCaption=function(p,segment) captions[#captions+1]={ref=p.ref,verse=segment.verse,text=segment.text} end
+local captions={}; addon.onSpeechCaption=function(p,segment) if p then captions[#captions+1]={ref=p.ref,verse=segment.verse,text=segment.text} end end
 local chunks=speech.makeChunks(p); assert(#chunks>1)
+local range=speech.makeSegments({ref="Synthetic 3",text="1–3 Words.\n\n4 Last."},2); assert(#range==2 and range[1].verse=="1–3")
 local segments=speech.makeSegments(p,3); assert(#segments==1 and segments[1].verse=="3" and segments[1].text=="Last words.")
 assert(not table.concat(chunks," "):find("2 ",1,true))
 speech.listen(p,function(x) if x==p then return nextp end end)
-assert(#calls==1 and captions[1].verse=="1" and captions[1].text==calls[1].text)
+assert(#calls==1 and #captions==0)
+emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",999); assert(#captions==0)
+emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial); assert(captions[1].verse=="1" and captions[1].text==calls[1].text)
 emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",999); scripts.OnUpdate(); assert(#calls==1)
-emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); scripts.OnUpdate(); assert(#calls==2)
-while #calls<=#chunks do emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); scripts.OnUpdate() end
+emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); scripts.OnUpdate(); assert(#calls==2); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial)
+while #calls<=#chunks do emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); scripts.OnUpdate(); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial) end
 assert(calls[#calls].text:find("More words.",1,true))
 assert(captions[#captions].ref=="Synthetic 2" and cfg.ttsResume.id=="synthetic-2")
 speech.stop(); assert(stops==1 and scripts.OnUpdate==nil)
