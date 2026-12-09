@@ -9,7 +9,7 @@ local function load(saved, full)
     end
     local addon = {passages={{id="webp-mat-5",ref="Matthew 5",text="synthetic"}}, fullBible=full}
     assert(loadfile("SaltAndLight/Core.lua"))("SaltAndLight",addon)
-    event({}, "ADDON_LOADED", "SaltAndLight")
+    event({UnregisterEvent=function() end}, "ADDON_LOADED", "SaltAndLight")
     return SaltAndLightDB
 end
 local fresh=load(nil,false)
