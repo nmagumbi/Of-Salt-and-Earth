@@ -52,7 +52,7 @@ jobs:
         env:
           EXPECTED_SHA: ${{ inputs.official_sha256 }}
         run: |
-          python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip
+          python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip --sha256 "$EXPECTED_SHA"
           python3 verify_webp.py /tmp/engwebp_vpl.zip /tmp/candidate.zip --sha256 "$EXPECTED_SHA"
   official-webp-smoke:
     if: github.event_name != 'workflow_dispatch'
@@ -71,7 +71,7 @@ jobs:
           date -u
           sha256sum /tmp/engwebp_vpl.zip
           python3 -m zipfile -l /tmp/engwebp_vpl.zip
-          SHA=$(sha256sum /tmp/engwebp_vpl.zip | cut -d' ' -f1)
-          python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip
+          SHA=ffb3e9cfce107c8f4bda16cb9bdd8e384251ba6b9f705eedfe90a9ae80e1c6ff
+          python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip --sha256 "$SHA"
           python3 verify_webp.py /tmp/engwebp_vpl.zip /tmp/candidate.zip --sha256 "$SHA"
-          echo "Smoke check only: independently pinned archive, independent review and live tests still required. No release uploaded."
+          echo "Smoke check against previously observed official archive digest only: independent pin confirmation, human review and live tests still required. No release uploaded."
