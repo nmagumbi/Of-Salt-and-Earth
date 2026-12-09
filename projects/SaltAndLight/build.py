@@ -119,6 +119,7 @@ def build(src,out):
             else: z.write(ROOT/'SaltAndLight'/n,'SaltAndLight/'+n)
         z.writestr('SaltAndLight/Data.lua','\n'.join(data)+'\n')
         z.writestr('SaltAndLight/SCRIPTURE-NOTICE.txt',manifest)
+        z.write(ROOT.parents[1]/'LICENSE','SaltAndLight/LICENSE')
         z.writestr('SaltAndLight/README.txt','Development candidate, not approved for distribution. World English Bible Protestant Edition (WEBP), public domain. Source: https://ebible.org/Scriptures/engwebp_vpl.zip. See SCRIPTURE-NOTICE.txt.\n')
     print(f'Built {out}: {len(chapters)} chapters, {verses} verse records. Test in WoW Forever before publishing.')
 if __name__=='__main__':
