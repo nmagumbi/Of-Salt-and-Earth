@@ -4,6 +4,7 @@ local journal={}
 addon.journal=journal
 local db, frame, titleBox, refBox, editor, scroll, listLabel, stateLabel, rows, activeId, loading, page, searchBox, selectedRef
 local archiveView, armedId, archiveButton, viewButton, measure, fontButton
+local dirty, saveAt
 local function trim(s) return (s:gsub("^%s+",""):gsub("%s+$","")) end
 local function stamp() return type(time)=="function" and time() or 0 end
 local function plain(s) return (s or ""):gsub("|","||") end
@@ -96,12 +97,13 @@ end
 local refresh
 function journal.flush()
     if not db or not frame or loading then return true end
+    dirty=false; saveAt=nil
     local title,text,ref=titleBox:GetText() or "",editor:GetText() or "",refBox:GetText() or ""
     if activeId then
         if db.entries[activeId] and db.entries[activeId].archived then return true end
-        if not journal.edit(db,activeId,title,text,ref) then stateLabel:SetText("Blank edit not saved • original retained"); return false end
+        if not journal.edit(db,activeId,title,text,ref) then stateLabel:SetText("Empty edit discarded; original kept"); return true end
     else activeId=journal.add(db,title,text,ref) end
-    if activeId then stateLabel:SetText("Saved locally • "..activeId) else stateLabel:SetText("New entry • not yet saved") end
+    if activeId then stateLabel:SetText("Saved") else stateLabel:SetText("New reflection") end
     return true
 end
 local function selectEntry(id,ref)
@@ -114,7 +116,7 @@ local function selectEntry(id,ref)
     titleBox:SetText(e and e.title or ""); editor:SetText(e and e.text or ""); refBox:SetText(e and e.ref or ref or "")
     for _,box in ipairs({titleBox,refBox,editor}) do if box.SetEnabled then box:SetEnabled(not (e and e.archived)) end end
     loading=false; titleBox:ClearFocus(); refBox:ClearFocus(); editor:ClearFocus(); scroll:SetVerticalScroll(0); resize()
-    stateLabel:SetText(e and (e.archived and "Archived • restore to edit" or "Saved locally • "..id) or "New entry • write a title or reflection")
+    stateLabel:SetText(e and (e.archived and "Archived" or "Saved") or "New reflection")
     refresh()
 end
 refresh=function()
@@ -138,54 +140,66 @@ refresh=function()
     archiveButton:SetText(armedId==activeId and activeId and "Confirm" or (archiveView and "Restore" or "Archive"))
     if activeId then archiveButton:Enable() else archiveButton:Disable() end
 end
+local function changed()
+    if loading then return end
+    dirty=true; saveAt=(type(GetTime)=="function" and GetTime() or 0)+.8
+    if stateLabel then stateLabel:SetText("Writing…") end
+end
 local function build(parent)
     frame=CreateFrame("Frame","SaltAndLightJournalFrame",UIParent,"BackdropTemplate")
-    frame:SetSize(430,580); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true)
-    frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=7,right=7,top=7,bottom=7}})
-    frame:SetBackdropColor(.105,.078,.052,.98)
-    if parent then frame:SetPoint("TOPLEFT",parent,"TOPRIGHT",8,0) else frame:SetPoint("CENTER",200,0) end
+    frame:SetSize(570,480); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true)
+    frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=20,insets={left=5,right=5,top=5,bottom=5}})
+    frame:SetBackdropColor(.10,.09,.075,.98)
+    if parent then frame:SetPoint("TOPLEFT",parent,"TOPRIGHT",8,0) else frame:SetPoint("CENTER") end
     local drag=CreateFrame("Frame",nil,frame); drag:SetPoint("TOPLEFT",12,-5); drag:SetPoint("TOPRIGHT",-40,-5); drag:SetHeight(34); drag:EnableMouse(true); drag:RegisterForDrag("LeftButton"); drag:SetScript("OnDragStart",function() frame:StartMoving() end); drag:SetScript("OnDragStop",function() frame:StopMovingOrSizing() end)
-    label(drag,"GameFontNormalLarge","My Journal",8,-9)
+    label(drag,"GameFontNormalLarge","Journal",8,-9)
     local close=CreateFrame("Button",nil,frame,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT",-4,-4)
     if UISpecialFrames then table.insert(UISpecialFrames,"SaltAndLightJournalFrame") end
-    button(frame,"New entry",108,20,-44,function() selectEntry(nil,selectedRef) end)
-    button(frame,"Standalone",108,132,-44,function() selectEntry(nil,"") end)
-    button(frame,"Save entry",108,244,-44,function() journal.flush(); refresh(); editor:ClearFocus() end)
-    button(frame,"Revert",58,354,-44,function()
-        local e=activeId and db.entries[activeId]; if not e then return end
-        loading=true; titleBox:SetText(e.title); editor:SetText(e.text); refBox:SetText(e.ref); loading=false; resize(); stateLabel:SetText("Last saved version restored")
+    button(frame,"+ New",130,18,-43,function()
+        searchBox:SetText(""); page=1; selectEntry(nil,""); titleBox:SetFocus()
     end)
-    label(frame,"GameFontNormalSmall","Title",20,-81); titleBox=input(frame,382,20,-95)
-    label(frame,"GameFontNormalSmall","Linked Scripture (optional)",20,-129); refBox=input(frame,382,20,-143)
-    label(frame,"GameFontNormalSmall","Reflection • private",20,-178)
-    fontButton=button(frame,"Text "..db.settings.journalFont,82,320,-171,function()
-        db.settings.journalFont=db.settings.journalFont>=24 and 12 or db.settings.journalFont+2
-        local font=editor:GetFont(); if font then editor:SetFont(font,db.settings.journalFont,""); measure:SetFont(font,db.settings.journalFont,"") end
-        fontButton:SetText("Text "..db.settings.journalFont); resize()
+    listLabel=label(frame,"GameFontHighlightSmall","",19,-81)
+    rows={}
+    for i=1,10 do
+        local b=CreateFrame("Button",nil,frame); b:SetSize(145,27); b:SetPoint("TOPLEFT",16,-102-(i-1)*27)
+        local t=b:CreateFontString(nil,"ARTWORK","GameFontNormal"); t:SetPoint("LEFT",5,0); t:SetWidth(132); t:SetJustifyH("LEFT")
+        b:SetFontString(t); b:SetNormalFontObject(GameFontNormal); b:SetHighlightFontObject(GameFontHighlight); b:SetDisabledFontObject(GameFontDisable)
+        b:SetScript("OnClick",function(self) selectEntry(self.entryId) end); rows[i]=b
+    end
+    button(frame,"<",32,18,-380,function() journal.flush(); page=page-1; refresh() end)
+    button(frame,">",32,54,-380,function() journal.flush(); page=page+1; refresh() end)
+    viewButton=button(frame,"Archived",90,18,-420,function()
+        if not journal.flush() then return end
+        archiveView=not archiveView; activeId=nil; armedId=nil; loading=true
+        titleBox:SetText(""); editor:SetText(""); refBox:SetText("")
+        for _,box in ipairs({titleBox,refBox,editor}) do if box.SetEnabled then box:SetEnabled(not archiveView) end end
+        loading=false; dirty=false; stateLabel:SetText(archiveView and "Archived entries" or "New reflection"); page=1; refresh()
     end)
-    scroll=CreateFrame("ScrollFrame",nil,frame,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",20,-194); scroll:SetPoint("BOTTOMRIGHT",-38,232)
-    editor=CreateFrame("EditBox",nil,scroll); editor:SetMultiLine(true); editor:SetAutoFocus(false); editor:SetFontObject(ChatFontNormal); editor:SetSize(350,150); scroll:SetScrollChild(editor)
+    local separator=frame:CreateTexture(nil,"ARTWORK"); separator:SetColorTexture(.6,.54,.42,.22); separator:SetPoint("TOPLEFT",174,-42); separator:SetPoint("BOTTOMLEFT",174,30); separator:SetWidth(1)
+    label(frame,"GameFontNormalSmall","Title",195,-46); titleBox=input(frame,348,195,-61)
+    label(frame,"GameFontNormalSmall","Scripture reference (optional)",195,-95); refBox=input(frame,348,195,-110)
+    button(frame,"Use current passage",152,195,-140,function() if selectedRef~="" then refBox:SetText(selectedRef) end end)
+    scroll=CreateFrame("ScrollFrame",nil,frame,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",195,-181); scroll:SetPoint("BOTTOMRIGHT",-38,67)
+    editor=CreateFrame("EditBox",nil,scroll); editor:SetMultiLine(true); editor:SetAutoFocus(false); editor:SetFontObject(ChatFontNormal); editor:SetSize(320,150); scroll:SetScrollChild(editor)
     measure=frame:CreateFontString(nil,"ARTWORK","GameFontHighlight"); measure:SetPoint("TOPLEFT",0,0); measure:SetWordWrap(true); measure:SetAlpha(0)
     local font=editor:GetFont(); if font then editor:SetFont(font,db.settings.journalFont,""); measure:SetFont(font,db.settings.journalFont,"") end
-    editor:SetScript("OnTextChanged",resize); editor:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    editor:SetScript("OnTextChanged",function() resize(); changed() end); editor:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
+    titleBox:SetScript("OnTextChanged",changed); refBox:SetScript("OnTextChanged",changed)
     editor:SetScript("OnCursorChanged",function(_,x,y,w,h) local off=scroll:GetVerticalScroll(); local top=-y; if top<off then scroll:SetVerticalScroll(math.max(0,top)) elseif top+h>off+scroll:GetHeight() then scroll:SetVerticalScroll(math.max(0,top+h-scroll:GetHeight())) end end)
-    stateLabel=label(frame,"GameFontHighlightSmall","",20,-352)
-    searchBox=input(frame,240,20,-375); searchBox:SetScript("OnEnterPressed",function(self) journal.flush(); page=1; refresh(); self:ClearFocus() end)
-    button(frame,"Search",65,266,-375,function() journal.flush(); page=1; refresh() end)
-    listLabel=label(frame,"GameFontHighlightSmall","",20,-405)
-    rows={}
-    for i=1,4 do local b=button(frame,"",300,20,-421-(i-1)*25,function(self) selectEntry(self.entryId) end); rows[i]=b end
-    button(frame,"<",34,330,-421,function() journal.flush(); page=page-1; refresh() end)
-    button(frame,">",34,367,-421,function() journal.flush(); page=page+1; refresh() end)
-    viewButton=button(frame,"Archived",102,20,-532,function()
-        if not journal.flush() then return end
-        archiveView=not archiveView; activeId=nil; armedId=nil; loading=true; titleBox:SetText(""); editor:SetText(""); refBox:SetText(""); for _,box in ipairs({titleBox,refBox,editor}) do if box.SetEnabled then box:SetEnabled(not archiveView) end end; loading=false; page=1; refresh()
-    end)
-    archiveButton=button(frame,"Archive",104,128,-532,function()
+    stateLabel=label(frame,"GameFontHighlightSmall","",195,-430)
+    -- Search remains available without occupying the writing surface.
+    searchBox=input(frame,120,18,-452); searchBox:Hide()
+    archiveButton=button(frame,"Archive",86,460,-422,function()
         if not activeId then return end
-        if armedId~=activeId then armedId=activeId; archiveButton:SetText("Confirm"); stateLabel:SetText(archiveView and "Confirm restore" or "Confirm archive • reversible"); return end
-        if not archiveView then journal.flush() end
-        journal.archive(db,activeId,not archiveView); activeId=nil; armedId=nil; loading=true; titleBox:SetText(""); editor:SetText(""); refBox:SetText(""); for _,box in ipairs({titleBox,refBox,editor}) do if box.SetEnabled then box:SetEnabled(not archiveView) end end; loading=false; stateLabel:SetText("Entry moved"); refresh()
+        if armedId~=activeId then armedId=activeId; archiveButton:SetText("Confirm"); stateLabel:SetText(archiveView and "Confirm restore" or "Confirm archive"); return end
+        journal.flush(); journal.archive(db,activeId,not archiveView)
+        activeId=nil; armedId=nil; loading=true
+        titleBox:SetText(""); editor:SetText(""); refBox:SetText("")
+        for _,box in ipairs({titleBox,refBox,editor}) do if box.SetEnabled then box:SetEnabled(not archiveView) end end
+        loading=false; dirty=false; stateLabel:SetText("Entry moved"); refresh()
+    end)
+    frame:SetScript("OnUpdate",function()
+        if dirty and saveAt and type(GetTime)=="function" and GetTime()>=saveAt then journal.flush(); refresh() end
     end)
     frame:SetScript("OnHide",function() armedId=nil; journal.flush(); titleBox:ClearFocus(); refBox:ClearFocus(); editor:ClearFocus(); searchBox:ClearFocus() end)
     page=1; frame:Hide()
@@ -193,6 +207,6 @@ end
 function journal.open(p,parent)
     if not db then return end
     selectedRef=p and p.ref or ""
-    if not frame then build(parent); selectEntry(nil,selectedRef) end
+    if not frame then build(parent); selectEntry(nil,"") end
     frame:Show(); refresh()
 end
