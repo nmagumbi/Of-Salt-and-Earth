@@ -6,4 +6,6 @@
 4. Build a ZIP containing a single SaltAndLight/ directory, matching TOC filename, interface 16001 (verify client), version, referenced files and notices. Exclude build tooling, test fixtures, and private data. Verify clean install and update.
 5. Independent review, owner sign-off, annotate Git tag matching version, create GitHub release only after approval, then submit ZIP to CurseForge with accurate game flavor/version, changelog, license and icon. No claim of CurseForge approval until confirmed.
 
-Status: official dataset unavailable in development workspace; full Bible and beta gate NOT PASSED.
+Status: repeat-retrieved official archive pinned to SHA-256 ffb3e9cfce107c8f4bda16cb9bdd8e384251ba6b9f705eedfe90a9ae80e1c6ff; automated WEBP source-to-Lua comparison passed at the earlier review commit. Independent archive confirmation and a human comparison of Luke 17, Psalm 23, John 3 and three additional independently selected chapters against official eBible.org HTML remain REQUIRED. Record chapter, source URL, reviewer, date, candidate SHA, discrepancies and outcome; note footnotes/formatting and empty identifiers separately. A change of source digest requires explicit review. The full beta/release gate remains NOT PASSED.
+
+Narration gate: native local-only playback, no notes or chat, speed/volume/voice controls, missing-API behavior, stop, background and continuous playback verified in the actual Forever client. Stop uses a shared native TTS API, so test conflicts with other TTS addons. No auto-start.
