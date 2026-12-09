@@ -1,8 +1,14 @@
-# Salt & Light
+# Of Salt and Earth
 
-Offline Bible study addon for World of Warcraft: Forever, target interface 16001. The review branch contains recovered v0.2.0 source plus v0.2.1-alpha review fixes. Only seven KJV development excerpts are bundled; this is NOT an approved public installable release. The complete World English Bible Protestant Edition (WEBP) is public domain: https://ebible.org/find/show.php?id=engwebp. KJV rights vary by jurisdiction; MIT applies to software only.
+A free offline Bible study addon for World of Warcraft: Forever (target interface 16001). Visible title is Of Salt and Earth beginning with v0.3.0-alpha. The internal SaltAndLight folder, TOC filename, and SaltAndLightDB / SaltAndLightRecoveryDB variables remain unchanged to preserve existing data.
 
-For alpha development, back up WTF, copy SaltAndLight into Interface/AddOns and type /bible. Do not publish the KJV alpha ZIP. See [source baseline](Documentation/SOURCE-BASELINE.md), [release gates](Documentation/RELEASE-GATES.md), [architecture](Documentation/ARCHITECTURE.md), [build instructions](BUILD-README.txt), and [live tests](Tests/LIVE-TESTS.md). No telemetry, automatic public chat, or credentials. Never upload SavedVariables.
+## Read, Listen, Reflect
+- Read: larger reading pane, paged testament/book/chapter selection, reference and keyword search, bookmarks, daily reading, separate reader settings.
+- Listen: native TTS with a movable verse-caption overlay, variable width, hide/stop controls, voice/rate/volume, optional continuous reading and explicit resume. Captions are aligned to submitted utterance segments, not individual words. No auto-start. Native stop may interrupt other local TTS.
+- Reflect: independent journal window with multiple titled entries, optional Scripture reference, creation and modification timestamps, standalone entries, search, editing, local autosave when switching/closing, and explicit save.
 
-## Listening mode (v0.2.2 development)
-Select a passage, click Listen, then close the reader and play. /bible stop cancels narration. /bible audio voice lists available voices; /bible audio voice 1 selects the first. /bible audio rate -5..5; /bible audio volume 0..100; /bible audio continuous on|off. Experimental, requires native voice APIs and installed voices. Playback events must be validated in Forever. Stop may interrupt other native TTS, so use one TTS addon at a time. No voice chat, private note narration or auto-start. Candidate remains for playtesting only.
+Use /bible or /ofsaltandearth; /bible journal, /bible listen, /bible stop, /bible resume, /bible audio captions on|off, /bible audio for help. Enter a verse before Listen to begin at that verse or matching combined verse record. Resume repeats the last submitted verse and never starts automatically.
+
+Schema 2 migrates legacy notes without removing originals. Previously copied WEBP records and alpha originals may appear as separate imported reflections, deliberately preserving both rather than guessing which to discard. Original dates are unknown. Do not downgrade without a backup. Back up WTF before testing.
+
+Development only: KJV excerpts in the source tree, official WEBP full candidate built and compared by CI, independent checksum and human spot-checks and live validation required. No public release or telemetry. MIT covers software only. Spoken is a design reference, not a code or audio dependency.
