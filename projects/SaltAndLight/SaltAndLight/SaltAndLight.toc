@@ -5,7 +5,7 @@
 ## Version: 0.2.1-alpha
 ## X-Scripture: KJV development excerpts; rights vary by jurisdiction; not release text.
 ## X-License: MIT (software only)
-## SavedVariables: SaltAndLightDB
+## SavedVariables: SaltAndLightDB, SaltAndLightRecoveryDB
 ## IconTexture: Interface\AddOns\SaltAndLight\Icon
 Data.lua
 Core.lua
