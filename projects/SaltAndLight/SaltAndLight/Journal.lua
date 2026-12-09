@@ -3,6 +3,7 @@ local _, addon = ...
 local journal={}
 addon.journal=journal
 local db, frame, titleBox, refBox, editor, scroll, listLabel, stateLabel, rows, activeId, loading, page, searchBox, selectedRef
+local archiveView, armedId, archiveButton, viewButton, measure, fontButton
 local function trim(s) return (s:gsub("^%s+",""):gsub("%s+$","")) end
 local function stamp() return type(time)=="function" and time() or 0 end
 local function plain(s) return (s or ""):gsub("|","||") end
@@ -10,7 +11,7 @@ function journal.validate(saved)
     if saved.entries==nil then return saved.journalNextId==nil and saved.journalImported==nil end
     if type(saved.entries)~="table" or type(saved.journalNextId)~="number" or saved.journalNextId<1 or saved.journalNextId%1~=0 or saved.journalNextId>9007199254740990 or saved.journalImported~=true then return false end
     for id,e in pairs(saved.entries) do
-        if type(id)~="string" or type(e)~="table" or e.id~=id or type(e.title)~="string" or type(e.text)~="string" or type(e.ref)~="string" or type(e.created)~="number" or type(e.modified)~="number" then return false end
+        if type(id)~="string" or type(e)~="table" or e.id~=id or type(e.title)~="string" or type(e.text)~="string" or type(e.ref)~="string" or type(e.created)~="number" or type(e.modified)~="number" or (e.archived~=nil and type(e.archived)~="boolean") then return false end
     end
     return true
 end
@@ -31,11 +32,15 @@ function journal.add(saved,title,text,ref)
     return id
 end
 function journal.edit(saved,id,title,text,ref)
-    local e=saved.entries[id]; if not e then return false end
+    local e=saved.entries[id]; if not e or e.archived or (trim(title)=="" and trim(text)=="") then return false end
     if e.title~=title or e.text~=text or e.ref~=ref then
         e.title,e.text,e.ref,e.modified=title,text,ref,stamp()
     end
     return true
+end
+function journal.archive(saved,id,archived)
+    local e=saved.entries[id]; if not e then return false end
+    e.archived=archived and true or nil; e.modified=stamp(); return true
 end
 function journal.initialize(saved,passages)
     if saved.entries then return true end
@@ -55,7 +60,12 @@ function journal.initialize(saved,passages)
     saved.journalImported=true
     return true
 end
-function journal.configure(saved) db=saved end
+function journal.configure(saved)
+    db=saved
+    local n=tonumber(saved.settings and saved.settings.journalFont) or 16
+    if n~=n then n=16 end
+    saved.settings=saved.settings or {}; saved.settings.journalFont=math.max(12,math.min(24,math.floor(n)))
+end
 local function label(parent,template,text,x,y)
     local f=parent:CreateFontString(nil,"OVERLAY",template); f:SetPoint("TOPLEFT",x,y); f:SetText(text); return f
 end
@@ -69,20 +79,35 @@ local function resize()
     if not editor then return end
     local w=math.max(100,scroll:GetWidth()-8)
     editor:SetWidth(w)
-    local chars=math.max(10,math.floor(w/8)); local lines=0
-    for line in ((editor:GetText() or "").."\n"):gmatch("([^\n]*)\n") do lines=lines+math.max(1,math.ceil(#line/chars)) end
-    editor:SetHeight(math.max(scroll:GetHeight(),lines*19+18))
+    local font=db.settings.journalFont
+    local text=editor:GetText() or ""
+    local height
+    if measure then
+        measure:SetWidth(w); measure:SetText(plain(text.."\n "))
+        height=measure:GetStringHeight()
+    end
+    if not height or height<=0 then
+        local chars=math.max(10,math.floor(w/(font*.55))); local lines=0
+        for line in (text.."\n"):gmatch("([^\n]*)\n") do lines=lines+math.max(1,math.ceil(#line/chars)) end
+        height=lines*(font+4)
+    end
+    editor:SetHeight(math.max(scroll:GetHeight(),height+24))
 end
 local refresh
 function journal.flush()
-    if not db or not frame or loading then return end
+    if not db or not frame or loading then return true end
     local title,text,ref=titleBox:GetText() or "",editor:GetText() or "",refBox:GetText() or ""
-    if activeId then journal.edit(db,activeId,title,text,ref)
+    if activeId then
+        if db.entries[activeId] and db.entries[activeId].archived then return true end
+        if not journal.edit(db,activeId,title,text,ref) then stateLabel:SetText("Blank edit not saved • original retained"); return false end
     else activeId=journal.add(db,title,text,ref) end
     if activeId then stateLabel:SetText("Saved locally • "..activeId) else stateLabel:SetText("New entry • not yet saved") end
+    return true
 end
 local function selectEntry(id,ref)
-    journal.flush(); loading=true
+    if not journal.flush() then return end
+    armedId=nil; archiveButton:SetText(archiveView and "Restore" or "Archive")
+    loading=true
     activeId=id
     local e=id and db.entries[id]
     titleBox:SetText(e and e.title or ""); editor:SetText(e and e.text or ""); refBox:SetText(e and e.ref or ref or "")
@@ -94,9 +119,9 @@ refresh=function()
     if not frame then return end
     local q=(searchBox:GetText() or ""):lower(); local list={}
     for id,e in pairs(db.entries) do
-        if q=="" or (e.title.." "..e.ref.." "..e.text):lower():find(q,1,true) then list[#list+1]=e end
+        if (e.archived==true)==(archiveView==true) and (q=="" or (e.title.." "..e.ref.." "..e.text):lower():find(q,1,true)) then list[#list+1]=e end
     end
-    table.sort(list,function(a,b) if a.modified==b.modified then return a.id>b.id else return a.modified>b.modified end end)
+    table.sort(list,function(a,b) if a.modified==b.modified then return (tonumber(a.id:match("^entry%-(%d+)$")) or 0)>(tonumber(b.id:match("^entry%-(%d+)$")) or 0) else return a.modified>b.modified end end)
     page=math.max(1,math.min(page or 1,math.max(1,math.ceil(#list/#rows))))
     for i,b in ipairs(rows) do
         local e=list[(page-1)*#rows+i]; b.entryId=e and e.id
@@ -106,11 +131,14 @@ refresh=function()
             b:SetText(plain(title)); b:Show(); if e.id==activeId then b:Disable() else b:Enable() end
         else b:Hide() end
     end
-    listLabel:SetText(#list.." entries • "..page.."/"..math.max(1,math.ceil(#list/#rows)))
+    listLabel:SetText(#list..(archiveView and " archived" or " entries").." • "..page.."/"..math.max(1,math.ceil(#list/#rows)))
+    viewButton:SetText(archiveView and "Active" or "Archived")
+    archiveButton:SetText(armedId==activeId and activeId and "Confirm" or (archiveView and "Restore" or "Archive"))
+    if activeId then archiveButton:Enable() else archiveButton:Disable() end
 end
 local function build(parent)
     frame=CreateFrame("Frame","SaltAndLightJournalFrame",UIParent,"BackdropTemplate")
-    frame:SetSize(430,555); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true)
+    frame:SetSize(430,580); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true)
     frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=7,right=7,top=7,bottom=7}})
     frame:SetBackdropColor(.105,.078,.052,.98)
     if parent then frame:SetPoint("TOPLEFT",parent,"TOPRIGHT",8,0) else frame:SetPoint("CENTER",200,0) end
@@ -124,8 +152,15 @@ local function build(parent)
     label(frame,"GameFontNormalSmall","Title",20,-81); titleBox=input(frame,382,20,-95)
     label(frame,"GameFontNormalSmall","Linked Scripture (optional)",20,-129); refBox=input(frame,382,20,-143)
     label(frame,"GameFontNormalSmall","Reflection • private",20,-178)
-    scroll=CreateFrame("ScrollFrame",nil,frame,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",20,-194); scroll:SetPoint("BOTTOMRIGHT",-38,207)
+    fontButton=button(frame,"Text "..db.settings.journalFont,82,320,-171,function()
+        db.settings.journalFont=db.settings.journalFont>=24 and 12 or db.settings.journalFont+2
+        local font=editor:GetFont(); if font then editor:SetFont(font,db.settings.journalFont,""); measure:SetFont(font,db.settings.journalFont,"") end
+        fontButton:SetText("Text "..db.settings.journalFont); resize()
+    end)
+    scroll=CreateFrame("ScrollFrame",nil,frame,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",20,-194); scroll:SetPoint("BOTTOMRIGHT",-38,232)
     editor=CreateFrame("EditBox",nil,scroll); editor:SetMultiLine(true); editor:SetAutoFocus(false); editor:SetFontObject(ChatFontNormal); editor:SetSize(350,150); scroll:SetScrollChild(editor)
+    measure=frame:CreateFontString(nil,"ARTWORK","GameFontHighlight"); measure:SetPoint("TOPLEFT",0,0); measure:SetWordWrap(true); measure:SetAlpha(0)
+    local font=editor:GetFont(); if font then editor:SetFont(font,db.settings.journalFont,""); measure:SetFont(font,db.settings.journalFont,"") end
     editor:SetScript("OnTextChanged",resize); editor:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
     editor:SetScript("OnCursorChanged",function(_,x,y,w,h) local off=scroll:GetVerticalScroll(); local top=-y; if top<off then scroll:SetVerticalScroll(math.max(0,top)) elseif top+h>off+scroll:GetHeight() then scroll:SetVerticalScroll(math.max(0,top+h-scroll:GetHeight())) end end)
     stateLabel=label(frame,"GameFontHighlightSmall","",20,-352)
@@ -136,7 +171,17 @@ local function build(parent)
     for i=1,4 do local b=button(frame,"",300,20,-421-(i-1)*25,function(self) selectEntry(self.entryId) end); rows[i]=b end
     button(frame,"<",34,330,-421,function() journal.flush(); page=page-1; refresh() end)
     button(frame,">",34,367,-421,function() journal.flush(); page=page+1; refresh() end)
-    frame:SetScript("OnHide",function() journal.flush(); titleBox:ClearFocus(); refBox:ClearFocus(); editor:ClearFocus(); searchBox:ClearFocus() end)
+    viewButton=button(frame,"Archived",102,20,-532,function()
+        if not journal.flush() then return end
+        archiveView=not archiveView; activeId=nil; armedId=nil; loading=true; titleBox:SetText(""); editor:SetText(""); refBox:SetText(""); loading=false; page=1; refresh()
+    end)
+    archiveButton=button(frame,"Archive",104,128,-532,function()
+        if not activeId then return end
+        if armedId~=activeId then armedId=activeId; archiveButton:SetText("Confirm"); stateLabel:SetText(archiveView and "Confirm restore" or "Confirm archive • reversible"); return end
+        if not archiveView and not journal.flush() then return end
+        journal.archive(db,activeId,not archiveView); activeId=nil; armedId=nil; loading=true; titleBox:SetText(""); editor:SetText(""); refBox:SetText(""); loading=false; stateLabel:SetText("Entry moved"); refresh()
+    end)
+    frame:SetScript("OnHide",function() armedId=nil; journal.flush(); titleBox:ClearFocus(); refBox:ClearFocus(); editor:ClearFocus(); searchBox:ClearFocus() end)
     page=1; frame:Hide()
 end
 function journal.open(p,parent)
