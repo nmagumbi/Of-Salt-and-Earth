@@ -191,25 +191,29 @@ local picker
 local function choose(title,items,selected,callback)
     if not picker then
         picker=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
-        picker:SetSize(290,380); picker:SetFrameStrata("FULLSCREEN_DIALOG"); picker:SetClampedToScreen(true)
+        picker:SetSize(290,412); picker:SetFrameStrata("FULLSCREEN_DIALOG"); picker:SetClampedToScreen(true)
         picker:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=6,right=6,top=6,bottom=6}})
         picker:SetBackdropColor(.10,.075,.045,1)
         picker.title=label(picker,"GameFontNormalLarge","",18,-16)
         local close=CreateFrame("Button",nil,picker,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT",-4,-4)
         picker.rows={}
-        for i=1,10 do picker.rows[i]=quietButton(picker,"",250,20,-44-(i-1)*27,function(self) local n=self.choice; if n then local cb=picker.callback; picker:Hide(); cb(n) end end) end
+        for i=1,10 do picker.rows[i]=quietButton(picker,"",250,20,-76-(i-1)*27,function(self) local n=self.choice; if n then local cb=picker.callback; picker:Hide(); cb(n) end end) end
         local function draw()
-            local pages=math.max(1,math.ceil(#picker.items/10)); picker.page=clamp(picker.page,1,pages)
-            for i,b in ipairs(picker.rows) do local n=(picker.page-1)*10+i; local value=picker.items[n]; b.choice=value and n or nil; if value then b:SetText(tostring(value)); b:Show(); if n==picker.selected then b:Disable() else b:Enable() end else b:Hide() end end
+            local query=trim(picker.filter:GetText() or ""):lower(); local found={}
+            for n,value in ipairs(picker.items) do if query=="" or tostring(value):lower():find(query,1,true) then found[#found+1]=n end end
+            local pages=math.max(1,math.ceil(#found/10)); picker.page=clamp(picker.page,1,pages)
+            for i,b in ipairs(picker.rows) do local n=found[(picker.page-1)*10+i]; local value=n and picker.items[n]; b.choice=value and n or nil; if value then b:SetText(tostring(value)); b:Show(); b:Enable() else b:Hide() end end
             picker.counter:SetText(picker.page.." / "..pages)
         end
         picker.draw=draw
-        button(picker,"Previous",88,20,-325,function() picker.page=picker.page-1; draw() end)
-        button(picker,"Next",75,195,-325,function() picker.page=picker.page+1; draw() end)
-        picker.counter=label(picker,"GameFontHighlightSmall","",130,-332)
+        picker.filter=input(picker,250,20,-44); picker.filter:SetScript("OnTextChanged",function() if picker.items then picker.page=1; draw() end end)
+        picker.filter:SetScript("OnEscapePressed",function(self) self:ClearFocus(); picker:Hide() end)
+        quietButton(picker,"Previous",88,20,-358,function() picker.page=picker.page-1; draw() end)
+        quietButton(picker,"Next",75,195,-358,function() picker.page=picker.page+1; draw() end)
+        picker.counter=label(picker,"GameFontHighlightSmall","",130,-366)
     end
     picker:ClearAllPoints(); picker:SetPoint("TOP",frame,"TOP",0,-76)
-    picker.title:SetText(title); picker.items=items; picker.selected=selected; picker.page=math.max(1,math.ceil(selected/10)); picker.callback=callback; picker.draw(); picker:Show()
+    picker.title:SetText(title); picker.items=items; picker.selected=selected; picker.filter:SetText(""); picker.filter:ClearFocus(); picker.page=math.max(1,math.ceil(selected/10)); picker.callback=callback; picker.draw(); picker:Show()
 end
 local function build()
     frame=CreateFrame("Frame","SaltAndLightFrame",UIParent,"BackdropTemplate"); frame:SetSize(settings.width,settings.height); frame:SetPoint("CENTER"); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true)
@@ -246,14 +250,15 @@ local function build()
         if mode=="Bookmarks" then rebuild(id) else mark:SetText(db.bookmarks[id] and "Remove bookmark" or "Bookmark passage") end
     end); mark:Hide()
     local more=quietButton(frame,"More",62,0,-43,function()
-        local actions={"Find Scripture","Journal",current and db.bookmarks[current.id] and "Remove bookmark" or "Bookmark passage","Saved bookmarks","Reader settings","Return to reading"}
+        local actions={"Find Scripture","Journal",current and db.bookmarks[current.id] and "Remove bookmark" or "Bookmark passage","Saved bookmarks","Reader settings","Return to reading","Resume listening"}
         choose("More",actions,0,function(n)
             if n==1 then setMode("Scripture",db.last); searchPanel:Show(); searchBox:SetFocus()
             elseif n==2 then addon.journal.open(current,frame)
             elseif n==3 and current then mark:GetScript("OnClick")()
             elseif n==4 then setMode("Bookmarks",db.last)
             elseif n==5 then addon.toggleReaderSettings()
-            elseif n==6 then setMode("Scripture",db.last) end
+            elseif n==6 then setMode("Scripture",db.last)
+            elseif n==7 then SlashCmdList.SALTANDLIGHT("resume") end
         end)
     end); more:ClearAllPoints(); more:SetPoint("TOPRIGHT",frame,"TOPRIGHT",-24,-43)
     heading=nav
@@ -284,8 +289,9 @@ local function build()
     fontButton=button(options,"Text",125,18,-48,function() settings.font=settings.font>=24 and 12 or settings.font+2; updateAppearance() end)
     opacityButton=button(options,"Opacity",140,150,-48,function() settings.opacity=settings.opacity<=.66 and 1 or math.max(.65,settings.opacity-.1); updateAppearance() end)
     button(options,"Window size",125,18,-80,function() if settings.width>=780 then settings.width,settings.height=520,480 elseif settings.width<650 then settings.width,settings.height=650,580 else settings.width,settings.height=780,680 end; frame:SetSize(settings.width,settings.height); resizePage() end)
-    button(options,"Captions on/off",140,150,-80,function() if addon.speech then addon.speech.command("audio captions "..(settings.ttsCaptions==false and "on" or "off")) end end)
-    button(options,"Continuous on/off",140,18,-112,function() if addon.speech then addon.speech.command("audio continuous "..(settings.ttsContinuous and "off" or "on")) end end)
+    local captionsButton,continuousButton
+    captionsButton=button(options,settings.ttsCaptions==false and "Captions: off" or "Captions: on",140,150,-80,function() if addon.speech then addon.speech.command("audio captions "..(settings.ttsCaptions==false and "on" or "off")); captionsButton:SetText(settings.ttsCaptions==false and "Captions: off" or "Captions: on") end end)
+    continuousButton=button(options,settings.ttsContinuous and "Continuous: on" or "Continuous: off",140,18,-112,function() if addon.speech then addon.speech.command("audio continuous "..(settings.ttsContinuous and "off" or "on")); continuousButton:SetText(settings.ttsContinuous and "Continuous: on" or "Continuous: off") end end)
     button(options,"Audio help",125,165,-112,function() if addon.speech then addon.speech.command("audio") end end)
     label(options,"GameFontHighlightSmall","Voice, rate and volume: /bible audio",18,-157)
     options:Hide(); addon.toggleReaderSettings=function() if options:IsShown() then options:Hide() else options:Show() end end
