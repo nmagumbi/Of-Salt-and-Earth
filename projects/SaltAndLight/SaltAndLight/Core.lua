@@ -12,11 +12,11 @@ local rank = {}; for i,b in ipairs(order) do rank[b]=i end
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 local function clamp(v,lo,hi) return math.max(lo, math.min(hi,v)) end
 local function plain(s) return (s or ""):gsub("|","||") end
-local SCHEMA_VERSION, warnedSchema = 1, false
+local SCHEMA_VERSION, warnedSchema = 2, false
 local rejectionReason, recoveryArmed
 local function rejectSchema(reason)
     rejectionReason=reason
-    if not warnedSchema then print("Salt & Light: saved data not loaded ("..reason.."). Back up WTF. /bible recover explains a non-destructive recovery option."); warnedSchema=true end
+    if not warnedSchema then print("Of Salt and Earth: saved data not loaded ("..reason.."). Back up WTF. /bible recover explains a non-destructive recovery option."); warnedSchema=true end
     return false
 end
 local function init()
@@ -25,11 +25,12 @@ local function init()
     if type(saved) ~= "table" then return rejectSchema("invalid database") end
     local version = saved.schemaVersion
     if version == nil then version = 0 end
-    if version ~= 0 and version ~= SCHEMA_VERSION then return rejectSchema("unsupported schema") end
+    if version ~= 0 and version ~= 1 and version ~= SCHEMA_VERSION then return rejectSchema("unsupported schema") end
     for _,key in ipairs({"notes","bookmarks","settings"}) do
         if saved[key] ~= nil and type(saved[key]) ~= "table" then return rejectSchema("invalid "..key) end
     end
     for _,value in pairs(saved.notes or {}) do if type(value) ~= "string" then return rejectSchema("invalid note") end end
+    if not addon.journal.validate(saved) or (version==SCHEMA_VERSION and not saved.entries) then return rejectSchema("invalid journal schema") end
     SaltAndLightDB = saved
     db = saved
     if type(db.notes) ~= "table" then db.notes = {} end
@@ -56,25 +57,21 @@ local function init()
         local b,c=p.ref:match("^(.-)%s+(%d+)")
         p.book=b=="Psalm" and "Psalms" or b; p.chapter=tonumber(c) or 1
     end
+    addon.journal.initialize(db,passages); addon.journal.configure(db)
     db.schemaVersion=SCHEMA_VERSION
     rejectionReason=nil
     return true
 end
 local function recover(confirm)
-    if db or not rejectionReason then print("Salt & Light: recovery is only available after saved data is rejected."); return end
-    if SaltAndLightRecoveryDB ~= nil then print("Salt & Light: a recovery archive already exists. No data changed. Back up WTF, exit WoW, and safely export the previous archive before manually moving it out of the local recovery variable. Use a compatible version to recover it."); return end
-    if not confirm then recoveryArmed=true; print("Salt & Light: recovery archives the entire rejected database locally and starts an empty journal. Back up WTF first. Type /bible recover confirm to proceed."); return end
-    if not recoveryArmed then print("Salt & Light: first type /bible recover to read the instructions."); return end
+    if db or not rejectionReason then print("Of Salt and Earth: recovery is only available after saved data is rejected."); return end
+    if SaltAndLightRecoveryDB ~= nil then print("Of Salt and Earth: a recovery archive already exists. No data changed. Back up WTF, exit WoW, and safely export the previous archive before manually moving it out of the local recovery variable. Use a compatible version to recover it."); return end
+    if not confirm then recoveryArmed=true; print("Of Salt and Earth: recovery archives the entire rejected database locally and starts an empty journal. Back up WTF first. Type /bible recover confirm to proceed."); return end
+    if not recoveryArmed then print("Of Salt and Earth: first type /bible recover to read the instructions."); return end
     SaltAndLightRecoveryDB={original=SaltAndLightDB,reason=rejectionReason}
     SaltAndLightDB=nil; recoveryArmed=false; warnedSchema=false
-    if init() then print("Salt & Light: recovery archive preserved locally. Use /reload to persist both databases; /bible to open the new journal.") end
+    if init() then print("Of Salt and Earth: recovery archive preserved locally. Use /reload to persist both databases; /bible to open the new journal.") end
 end
-local function saveNote()
-    if db and current and note and not loadingNote then
-        local value=note:GetText() or ""
-        db.notes[current.id]=value~="" and value or nil
-    end
-end
+local function saveNote() addon.journal.flush() end
 local function label(parent, template, text, x, y)
     local f=parent:CreateFontString(nil,"OVERLAY",template); f:SetPoint("TOPLEFT",x,y); f:SetText(text); return f
 end
@@ -100,15 +97,11 @@ local function resizePage()
     if not body or not scroll then return end
     page:SetWidth(math.max(100,scroll:GetWidth())); body:SetWidth(math.max(90,scroll:GetWidth()-8))
     page:SetHeight(math.max(40,body:GetStringHeight()+16)); scroll:SetVerticalScroll(clamp(scroll:GetVerticalScroll(),0,math.max(0,page:GetHeight()-scroll:GetHeight())))
-    local nw=math.max(100,noteScroll:GetWidth()-8); note:SetWidth(nw)
-    local lines=0; local chars=math.max(10,math.floor(nw/math.max(4,settings.font*.55)))
-    for line in ((note:GetText() or "").."\n"):gmatch("([^\n]*)\n") do lines=lines+math.max(1,math.ceil(#line/chars)) end
-    note:SetHeight(math.max(noteScroll:GetHeight(),lines*(settings.font+4)+14))
+
 end
 local function updateAppearance()
     frame:SetBackdropColor(.12,.085,.055,settings.opacity)
     local f=body:GetFont(); if f then body:SetFont(f,settings.font,"") end
-    local nf=note:GetFont(); if nf then note:SetFont(nf,settings.font,"") end
     fontButton:SetText("Text "..settings.font); opacityButton:SetText("Opacity "..math.floor(settings.opacity*100+.5).."%")
     resizePage()
 end
@@ -133,11 +126,11 @@ end
 local function render(index,verse)
     saveNote(); position=index or 1; current=matches[position]; loadingNote=true
     if not current then
-        heading:SetText("No matching readings"); body:SetText("Try a different search or selector."); prompt:SetText(""); note:SetText(""); note:ClearFocus(); note:EnableMouse(false); mark:Disable(); status:SetText("0 results")
+        heading:SetText("No matching readings"); body:SetText("Try a different search or selector."); prompt:SetText(""); mark:Disable(); status:SetText("0 results")
     else
-        db.last=current.id; heading:SetText(plain(current.ref).."  |cffd0ad72("..translation..")|r  "..plain(current.title or "")); body:SetText(renderText(current,verse)); prompt:SetText(plain(current.prompt or "What does this passage teach, and how can I respond in faith?")); note:SetText(db.notes[current.id] or ""); note:ClearFocus(); note:EnableMouse(true); mark:Enable(); mark:SetText(db.bookmarks[current.id] and "Unbookmark" or "Bookmark"); status:SetText(position.." / "..#matches.." readings")
+        db.last=current.id; heading:SetText(plain(current.ref).."  |cffd0ad72("..translation..")|r  "..plain(current.title or "")); body:SetText(renderText(current,verse)); prompt:SetText(plain(current.prompt or "What does this passage teach, and how can I respond in faith?")); mark:Enable(); mark:SetText(db.bookmarks[current.id] and "Unbookmark" or "Bookmark"); status:SetText(position.." / "..#matches.." readings")
     end
-    loadingNote=false; scroll:SetVerticalScroll(0); noteScroll:SetVerticalScroll(0); resizePage()
+    loadingNote=false; scroll:SetVerticalScroll(0); resizePage()
     if verse and current then
         -- Scroll approximately to the verse while keeping the actual verse number highlighted.
         local n,total=0,0; local found=false
@@ -149,7 +142,7 @@ local function rebuild(preferred,verse)
     saveNote(); local q=trim(searchBox:GetText() or ""):lower(); matches={}; local chosen=1
     for _,p in ipairs(passages) do
         local r=rank[p.book] or 99; local valid=(testament==0 or testament==1 and r<=39 or testament==2 and r>39) and (bookIndex==0 or p.book==books[bookIndex]) and (chapterIndex==0 or p.chapter==chapters[chapterIndex])
-        if mode=="Bookmarks" then valid=valid and db.bookmarks[p.id] elseif mode=="Journal" then valid=valid and type(db.notes[p.id])=="string" and db.notes[p.id]~="" elseif mode=="Study" and full then valid=valid and addon.studyIDs and addon.studyIDs[p.id] end
+        if mode=="Bookmarks" then valid=valid and db.bookmarks[p.id] elseif mode=="Study" and full then valid=valid and addon.studyIDs and addon.studyIDs[p.id] end
         if valid and (q=="" or (p.ref.." "..(p.title or "").." "..p.text):lower():find(q,1,true)) then matches[#matches+1]=p; if p.id==preferred then chosen=#matches end end
     end
     render(chosen,verse)
@@ -173,52 +166,82 @@ local function followingPassage(p)
     -- Independent of the reader's search results and tabs.
     for i,entry in ipairs(passages) do if entry==p then return passages[i+1] end end
 end
+local picker
+local function choose(title,items,selected,callback)
+    if not picker then
+        picker=CreateFrame("Frame",nil,UIParent,"BackdropTemplate")
+        picker:SetSize(290,380); picker:SetFrameStrata("FULLSCREEN_DIALOG"); picker:SetClampedToScreen(true)
+        picker:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=6,right=6,top=6,bottom=6}})
+        picker:SetBackdropColor(.10,.075,.045,1)
+        picker.title=label(picker,"GameFontNormalLarge","",18,-16)
+        local close=CreateFrame("Button",nil,picker,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT",-4,-4)
+        picker.rows={}
+        for i=1,10 do picker.rows[i]=button(picker,"",250,20,-44-(i-1)*27,function(self) local n=self.choice; if n then local cb=picker.callback; picker:Hide(); cb(n) end end) end
+        local function draw()
+            local pages=math.max(1,math.ceil(#picker.items/10)); picker.page=clamp(picker.page,1,pages)
+            for i,b in ipairs(picker.rows) do local n=(picker.page-1)*10+i; local value=picker.items[n]; b.choice=value and n or nil; if value then b:SetText(tostring(value)); b:Show(); if n==picker.selected then b:Disable() else b:Enable() end else b:Hide() end end
+            picker.counter:SetText(picker.page.." / "..pages)
+        end
+        picker.draw=draw
+        button(picker,"Previous",88,20,-325,function() picker.page=picker.page-1; draw() end)
+        button(picker,"Next",75,195,-325,function() picker.page=picker.page+1; draw() end)
+        picker.counter=label(picker,"GameFontHighlightSmall","",130,-332)
+    end
+    picker:ClearAllPoints(); picker:SetPoint("TOPLEFT",frame,"TOPLEFT",390,-105)
+    picker.title:SetText(title); picker.items=items; picker.selected=selected; picker.page=math.max(1,math.ceil(selected/10)); picker.callback=callback; picker.draw(); picker:Show()
+end
 local function build()
     frame=CreateFrame("Frame","SaltAndLightFrame",UIParent,"BackdropTemplate"); frame:SetSize(settings.width,settings.height); frame:SetPoint("CENTER"); frame:SetFrameStrata("DIALOG"); frame:SetClampedToScreen(true); frame:SetMovable(true); frame:EnableMouse(true)
     frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",tile=false,edgeSize=24,insets={left=7,right=7,top=7,bottom=7}})
     local drag=CreateFrame("Frame",nil,frame); drag:SetPoint("TOPLEFT",14,-8); drag:SetPoint("TOPRIGHT",-45,-8); drag:SetHeight(34); drag:EnableMouse(true); drag:RegisterForDrag("LeftButton"); drag:SetScript("OnDragStart",function() frame:StartMoving() end); drag:SetScript("OnDragStop",function() frame:StopMovingOrSizing() end)
     local logo=drag:CreateTexture(nil,"ARTWORK"); logo:SetSize(27,27); logo:SetPoint("LEFT",0,0); logo:SetTexture(iconPath)
-    label(drag,"GameFontNormalLarge","Salt & Light",34,-8); label(drag,"GameFontHighlightSmall",full and "WEBP candidate • Offline" or "Alpha • 7 KJV readings",170,-12)
+    label(drag,"GameFontNormalLarge","Of Salt and Earth",34,-8); label(drag,"GameFontHighlightSmall",full and "WEBP candidate • Offline" or "Alpha • 7 KJV readings",210,-12)
     local close=CreateFrame("Button",nil,frame,"UIPanelCloseButton"); close:SetPoint("TOPRIGHT",-4,-4)
     if UISpecialFrames then table.insert(UISpecialFrames,"SaltAndLightFrame") end
-    for i,m in ipairs({"Scripture","Study","Bookmarks","Journal"}) do tabs[m]=button(frame,m,100,18+(i-1)*104,-45,function() setMode(m,db.last) end) end
-    button(frame,"Daily",70,440,-45,function() local d=tonumber(date("%j")) or 1; setMode("Scripture",passages[(d-1)%#passages+1].id) end)
-    button(frame,"Reset",65,514,-45,function() setMode("Scripture",db.last) end)
-    button(frame,"Listen",61,583,-45,function() if addon.speech then addon.speech.listen(current,followingPassage) end end)
-    button(frame,"Stop",49,647,-45,function() if addon.speech then addon.speech.stop() end end)
+    for i,m in ipairs({"Scripture","Study","Bookmarks"}) do tabs[m]=button(frame,m,100,18+(i-1)*104,-45,function() setMode(m,db.last) end) end
+    button(frame,"Daily",70,330,-45,function() local d=tonumber(date("%j")) or 1; setMode("Scripture",passages[(d-1)%#passages+1].id) end)
+    button(frame,"Reset",65,404,-45,function() setMode("Scripture",db.last) end)
+    button(frame,"Journal",84,473,-45,function() addon.journal.open(current,frame) end)
+    button(frame,"Settings",91,561,-45,function() addon.toggleReaderSettings() end)
     label(frame,"GameFontNormalSmall","Search",22,-85); searchBox=input(frame,230,75,-78); searchBox:SetScript("OnEnterPressed",function(self) self:ClearFocus(); find() end)
     button(frame,"Find",60,312,-78,find)
-    testamentButton=button(frame,"All",58,380,-78,function() testament=(testament+1)%3; buildBooks(); syncSelectors(); rebuild() end)
-    bookButton=button(frame,"All books",132,443,-78,function() bookIndex=(bookIndex+1)%(#books+1); buildChapters(); syncSelectors(); rebuild() end)
-    chapterButton=button(frame,"All ch.",74,580,-78,function() chapterIndex=(chapterIndex+1)%(#chapters+1); syncSelectors(); rebuild() end)
+    testamentButton=button(frame,"All",58,380,-78,function() choose("Testament",{"All","Old Testament","New Testament"},testament+1,function(n) testament=n-1; buildBooks(); syncSelectors(); rebuild() end) end)
+    bookButton=button(frame,"All books",132,443,-78,function() local choices={"All books"}; for _,v in ipairs(books) do choices[#choices+1]=v end; choose("Choose book",choices,bookIndex+1,function(n) bookIndex=n-1; buildChapters(); syncSelectors(); rebuild() end) end)
+    chapterButton=button(frame,"All ch.",74,580,-78,function() local choices={"All chapters"}; for _,v in ipairs(chapters) do choices[#choices+1]=v end; choose("Choose chapter",choices,chapterIndex+1,function(n) chapterIndex=n-1; syncSelectors(); rebuild() end) end)
     verseBox=input(frame,40,22,-111); verseBox:SetNumeric(true); verseBox:SetMaxLetters(3); verseBox:SetScript("OnEnterPressed",function(self) self:ClearFocus(); render(position,tonumber(self:GetText())) end)
     button(frame,"Verse",58,68,-111,function() render(position,tonumber(verseBox:GetText())) end)
-    label(frame,"GameFontHighlightSmall","Book/chapter buttons cycle. Or search a reference: John 13:34",134,-119)
+    label(frame,"GameFontHighlightSmall","Choose book/chapter or search a reference: John 13:34",134,-119)
     heading=label(frame,"GameFontNormalLarge","",22,-148)
-    local reading=CreateFrame("Frame",nil,frame,"BackdropTemplate"); reading:SetPoint("TOPLEFT",16,-171); reading:SetPoint("BOTTOMRIGHT",-16,203); reading:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=3,right=3,top=3,bottom=3}}); reading:SetBackdropColor(.24,.18,.10,.95); reading:SetBackdropBorderColor(.58,.39,.16,1)
+    local reading=CreateFrame("Frame",nil,frame,"BackdropTemplate"); reading:SetPoint("TOPLEFT",16,-171); reading:SetPoint("BOTTOMRIGHT",-16,105); reading:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=12,insets={left=3,right=3,top=3,bottom=3}}); reading:SetBackdropColor(.24,.18,.10,.95); reading:SetBackdropBorderColor(.58,.39,.16,1)
     scroll=CreateFrame("ScrollFrame",nil,reading,"UIPanelScrollFrameTemplate"); scroll:SetPoint("TOPLEFT",12,-10); scroll:SetPoint("BOTTOMRIGHT",-28,10)
     page=CreateFrame("Frame",nil,scroll); page:SetSize(600,40); scroll:SetScrollChild(page)
     body=label(page,"GameFontHighlight","",0,0); body:SetWidth(590); body:SetJustifyH("LEFT"); body:SetJustifyV("TOP"); body:SetTextColor(1,.94,.81); body:SetSpacing(5); body:SetWordWrap(true)
-    local refLabel=frame:CreateFontString(nil,"OVERLAY","GameFontNormal"); refLabel:SetPoint("BOTTOMLEFT",22,181); refLabel:SetText("Reflection (original commentary)")
-    prompt=frame:CreateFontString(nil,"OVERLAY","GameFontHighlight"); prompt:SetPoint("TOPLEFT",refLabel,"BOTTOMLEFT",0,-5); prompt:SetPoint("TOPRIGHT",frame,"BOTTOMRIGHT",-25,161); prompt:SetJustifyH("LEFT"); prompt:SetHeight(34); prompt:SetJustifyV("TOP")
-    local noteLabel=frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); noteLabel:SetPoint("BOTTOMLEFT",22,120); noteLabel:SetText("Private note • saved locally")
-    noteScroll=CreateFrame("ScrollFrame",nil,frame,"UIPanelScrollFrameTemplate"); noteScroll:SetPoint("BOTTOMLEFT",22,57); noteScroll:SetPoint("BOTTOMRIGHT",-42,57); noteScroll:SetHeight(58)
-    note=CreateFrame("EditBox",nil,noteScroll); note:SetMultiLine(true); note:SetAutoFocus(false); note:SetFontObject(ChatFontNormal); note:SetWidth(600); note:SetHeight(58); noteScroll:SetScrollChild(note)
-    note:SetScript("OnEscapePressed",function(self) self:ClearFocus() end); note:SetScript("OnTextChanged",function(self) if not loadingNote then saveNote() end; resizePage() end)
-    note:SetScript("OnCursorChanged",function(self,x,y,w,h) local off=noteScroll:GetVerticalScroll(); local top=-y; if top<off then noteScroll:SetVerticalScroll(math.max(0,top)) elseif top+h>off+noteScroll:GetHeight() then noteScroll:SetVerticalScroll(math.max(0,top+h-noteScroll:GetHeight())) end end)
+    local refLabel=frame:CreateFontString(nil,"OVERLAY","GameFontNormal"); refLabel:SetPoint("BOTTOMLEFT",22,88); refLabel:SetText("Reflection (original commentary)")
+    prompt=frame:CreateFontString(nil,"OVERLAY","GameFontHighlight"); prompt:SetPoint("TOPLEFT",refLabel,"BOTTOMLEFT",0,-5); prompt:SetPoint("TOPRIGHT",frame,"BOTTOMRIGHT",-25,70); prompt:SetJustifyH("LEFT"); prompt:SetHeight(34); prompt:SetJustifyV("TOP")
     local footer=CreateFrame("Frame",nil,frame); footer:SetPoint("BOTTOMLEFT",18,23); footer:SetPoint("BOTTOMRIGHT",-18,23); footer:SetHeight(26)
     button(footer,"Previous",76,0,0,function() if position>1 then render(position-1) end end); button(footer,"Next",58,80,0,function() if position<#matches then render(position+1) end end)
     mark=button(footer,"Bookmark",98,142,0,function() if not current then return end; local id=current.id; db.bookmarks[id]=not db.bookmarks[id] or nil; if mode=="Bookmarks" then rebuild(id) else mark:SetText(db.bookmarks[id] and "Unbookmark" or "Bookmark") end end)
-    button(footer,"Save",55,244,0,function() saveNote(); note:ClearFocus(); if current then status:SetText("Note saved") end end)
-    fontButton=button(footer,"Text",73,303,0,function() settings.font=settings.font>=24 and 12 or settings.font+2; updateAppearance() end)
-    opacityButton=button(footer,"Opacity",94,380,0,function() settings.opacity=settings.opacity<=.66 and 1 or math.max(.65,settings.opacity-.1); updateAppearance() end)
-    button(footer,"Size",53,478,0,function() if settings.width>=1000 then settings.width,settings.height=720,540 elseif settings.width<800 then settings.width,settings.height=800,600 else settings.width,settings.height=1000,740 end; frame:SetSize(settings.width,settings.height); resizePage() end)
-    status=label(footer,"GameFontHighlightSmall","",537,-7)
+    button(footer,"Listen",73,244,0,function() if addon.speech then addon.speech.listen(current,followingPassage,tonumber(verseBox:GetText())) end end)
+    button(footer,"Stop",62,321,0,function() if addon.speech then addon.speech.stop() end end)
+    button(footer,"Journal",83,387,0,function() addon.journal.open(current,frame) end)
+    status=label(footer,"GameFontHighlightSmall","",485,-7)
+    local options=CreateFrame("Frame",nil,UIParent,"BackdropTemplate"); options:SetSize(320,235); options:SetFrameStrata("DIALOG"); options:SetClampedToScreen(true); options:SetPoint("CENTER")
+    options:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=6,right=6,top=6,bottom=6}}); options:SetBackdropColor(.10,.075,.045,.98)
+    label(options,"GameFontNormalLarge","Reader settings",18,-17)
+    local x=CreateFrame("Button",nil,options,"UIPanelCloseButton"); x:SetPoint("TOPRIGHT",-4,-4)
+    fontButton=button(options,"Text",125,18,-48,function() settings.font=settings.font>=24 and 12 or settings.font+2; updateAppearance() end)
+    opacityButton=button(options,"Opacity",140,150,-48,function() settings.opacity=settings.opacity<=.66 and 1 or math.max(.65,settings.opacity-.1); updateAppearance() end)
+    button(options,"Window size",125,18,-80,function() if settings.width>=1000 then settings.width,settings.height=720,540 elseif settings.width<800 then settings.width,settings.height=800,600 else settings.width,settings.height=1000,740 end; frame:SetSize(settings.width,settings.height); resizePage() end)
+    button(options,"Captions on/off",140,150,-80,function() if addon.speech then addon.speech.command("audio captions "..(settings.ttsCaptions==false and "on" or "off")) end end)
+    button(options,"Continuous on/off",140,18,-112,function() if addon.speech then addon.speech.command("audio continuous "..(settings.ttsContinuous and "off" or "on")) end end)
+    button(options,"Audio help",125,165,-112,function() if addon.speech then addon.speech.command("audio") end end)
+    label(options,"GameFontHighlightSmall","Voice, rate and volume: /bible audio",18,-157)
+    options:Hide(); addon.toggleReaderSettings=function() if options:IsShown() then options:Hide() else options:Show() end end
     if frame.SetResizable and frame.StartSizing and frame.StopMovingOrSizing and (frame.SetResizeBounds or (frame.SetMinResize and frame.SetMaxResize)) then
         frame:SetResizable(true); if frame.SetResizeBounds then frame:SetResizeBounds(720,540,1200,900) elseif frame.SetMinResize then frame:SetMinResize(720,540); if frame.SetMaxResize then frame:SetMaxResize(1200,900) end end
         local grip=CreateFrame("Button",nil,frame); grip:SetSize(18,18); grip:SetPoint("BOTTOMRIGHT",-6,6); grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"); grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"); grip:RegisterForDrag("LeftButton"); grip:SetScript("OnDragStart",function() frame:StartSizing("BOTTOMRIGHT") end); grip:SetScript("OnDragStop",function() frame:StopMovingOrSizing(); settings.width,settings.height=frame:GetWidth(),frame:GetHeight(); resizePage() end)
     end
-    frame:SetScript("OnSizeChanged",function() resizePage() end); frame:SetScript("OnHide",function() saveNote(); note:ClearFocus(); searchBox:ClearFocus() end)
+    frame:SetScript("OnSizeChanged",function() resizePage() end); frame:SetScript("OnHide",function() saveNote(); if picker then picker:Hide() end; options:Hide(); searchBox:ClearFocus() end)
     updateAppearance(); buildBooks(); syncSelectors(); mode="Scripture"; tabs.Scripture:Disable(); frame:Hide()
 end
 local function toggle(msg)
@@ -236,7 +259,7 @@ local function buildMini()
     mini:SetScript("OnClick",function(self,b) if b=="RightButton" then self:Hide(); settings.hideMinimap=true else toggle("") end end)
     mini:SetScript("OnDragStart",function(self) self:SetScript("OnUpdate",function() local x,y=GetCursorPosition(); local scale=Minimap:GetEffectiveScale(); local cx,cy=Minimap:GetCenter(); if cx and cy then local dx,dy=x/scale-cx,y/scale-cy; local a=math.atan2 and math.atan2(dy,dx) or (dx==0 and (dy>=0 and math.pi/2 or -math.pi/2) or math.atan(dy/dx)+(dx<0 and math.pi or 0)); settings.minimapAngle=math.deg(a); placeMini() end end) end)
     mini:SetScript("OnDragStop",function(self) self:SetScript("OnUpdate",nil) end)
-    mini:SetScript("OnEnter",function(self) if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_LEFT"); GameTooltip:AddLine("Salt & Light"); GameTooltip:AddLine("Left-click: read Scripture",1,1,1); GameTooltip:AddLine("Drag to move • Right-click to hide",1,1,1); GameTooltip:Show() end end); mini:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+    mini:SetScript("OnEnter",function(self) if GameTooltip then GameTooltip:SetOwner(self,"ANCHOR_LEFT"); GameTooltip:AddLine("Of Salt and Earth"); GameTooltip:AddLine("Left-click: read Scripture",1,1,1); GameTooltip:AddLine("Drag to move • Right-click to hide",1,1,1); GameTooltip:Show() end end); mini:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
     if settings.hideMinimap then mini:Hide() end
 end
 local loader=CreateFrame("Frame"); loader:RegisterEvent("ADDON_LOADED"); loader:RegisterEvent("PLAYER_LOGIN"); loader:RegisterEvent("PLAYER_LOGOUT")
@@ -244,16 +267,16 @@ loader:SetScript("OnEvent",function(self,event,arg) if event=="ADDON_LOADED" and
 local function diagnostics()
     local version,buildNumber,_,interface
     if type(GetBuildInfo)=="function" then version,buildNumber,_,interface=GetBuildInfo() end
-    print("Salt & Light: client "..tostring(version).." build "..tostring(buildNumber).." interface "..tostring(interface))
-    print("Salt & Light: schema "..(db and tostring(SCHEMA_VERSION) or "not loaded").."; passages "..tostring(#passages).."; translation "..translation)
-    print("Salt & Light: resize API "..tostring(frame and type(frame.SetResizeBounds)=="function" or false).."; minimap "..tostring(Minimap~=nil).."; timer "..tostring(type(debugprofilestop)=="function"))
+    print("Of Salt and Earth: client "..tostring(version).." build "..tostring(buildNumber).." interface "..tostring(interface))
+    print("Of Salt and Earth: schema "..(db and tostring(SCHEMA_VERSION) or "not loaded").."; passages "..tostring(#passages).."; translation "..translation)
+    print("Of Salt and Earth: resize API "..tostring(frame and type(frame.SetResizeBounds)=="function" or false).."; minimap "..tostring(Minimap~=nil).."; timer "..tostring(type(debugprofilestop)=="function"))
     local mem=GetAddOnMemoryUsage or (C_AddOns and C_AddOns.GetAddOnMemoryUsage)
     local refresh=UpdateAddOnMemoryUsage or (C_AddOns and C_AddOns.UpdateAddOnMemoryUsage)
     if type(refresh)=="function" then pcall(refresh) end
-    if type(mem)=="function" then local ok,kb=pcall(mem,name); if ok and type(kb)=="number" then print("Salt & Light: addon memory "..math.floor(kb).." KB") end end
-    if type(debugprofilestop)=="function" then local start=debugprofilestop(); local hits=0; for _,p in ipairs(passages) do if p.text:lower():find("love",1,true) then hits=hits+1 end end; print("Salt & Light: sample search "..string.format("%.2f",debugprofilestop()-start).." ms; "..hits.." matches") end
-    if rejectionReason then print("Salt & Light: "..rejectionReason) end
+    if type(mem)=="function" then local ok,kb=pcall(mem,name); if ok and type(kb)=="number" then print("Of Salt and Earth: addon memory "..math.floor(kb).." KB") end end
+    if type(debugprofilestop)=="function" then local start=debugprofilestop(); local hits=0; for _,p in ipairs(passages) do if p.text:lower():find("love",1,true) then hits=hits+1 end end; print("Of Salt and Earth: sample search "..string.format("%.2f",debugprofilestop()-start).." ms; "..hits.." matches") end
+    if rejectionReason then print("Of Salt and Earth: "..rejectionReason) end
     print("Live test: open reader, use a synthetic note, bookmark, /reload, verify persistence. Diagnostics never print journal contents.")
 end
 SLASH_SALTANDLIGHT1="/saltlight"; SLASH_SALTANDLIGHT2="/bible"
-SlashCmdList.SALTANDLIGHT=function(msg) local cmd=trim(msg or ""):lower(); if addon.speech and addon.speech.command(cmd,current,followingPassage) then return elseif cmd=="debug" or cmd=="test" then diagnostics(); return elseif cmd=="recover" or cmd=="recover confirm" then recover(cmd=="recover confirm"); return elseif cmd=="minimap" then if not db and not init() then return end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
+SlashCmdList.SALTANDLIGHT=function(msg) local cmd=trim(msg or ""):lower(); if addon.speech and addon.speech.command(cmd,current,followingPassage,verseBox and tonumber(verseBox:GetText())) then return elseif cmd=="journal" then if db or init() then addon.journal.open(current,frame) end; return elseif cmd=="debug" or cmd=="test" then diagnostics(); return elseif cmd=="recover" or cmd=="recover confirm" then recover(cmd=="recover confirm"); return elseif cmd=="minimap" then if not db and not init() then return end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
