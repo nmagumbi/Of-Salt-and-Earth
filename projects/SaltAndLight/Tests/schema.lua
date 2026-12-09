@@ -1,6 +1,7 @@
 -- Minimal WoW event stub: tests database initialization, not real UI or APIs.
 local function load(saved, full)
     SaltAndLightDB = saved
+    SaltAndLightRecoveryDB = nil
     SlashCmdList = {}
     local event
     function CreateFrame()
@@ -26,4 +27,16 @@ local future={schemaVersion=99,notes={a="preserve"}}
 assert(load(future,true)==future and future.settings==nil and future.notes.a=="preserve")
 local invalid={notes="do not erase"}
 assert(load(invalid,false)==invalid and invalid.notes=="do not erase" and invalid.schemaVersion==nil)
-print("SavedVariables initialization and migration checks passed")
+local rejected={schemaVersion=99,notes={a="preserve"}}
+load(rejected,false)
+SlashCmdList.SALTANDLIGHT("recover confirm")
+assert(SaltAndLightDB==rejected and SaltAndLightRecoveryDB==nil)
+SlashCmdList.SALTANDLIGHT("recover")
+assert(SaltAndLightDB==rejected and SaltAndLightRecoveryDB==nil)
+SlashCmdList.SALTANDLIGHT("recover confirm")
+assert(SaltAndLightRecoveryDB.original==rejected and SaltAndLightRecoveryDB.original.notes.a=="preserve")
+assert(SaltAndLightDB~=rejected and SaltAndLightDB.schemaVersion==1 and next(SaltAndLightDB.notes)==nil)
+local archive=SaltAndLightRecoveryDB
+SlashCmdList.SALTANDLIGHT("recover confirm")
+assert(SaltAndLightRecoveryDB==archive)
+print("SavedVariables initialization, migration and opt-in recovery checks passed")
