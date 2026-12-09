@@ -21,10 +21,11 @@ def verify(archive, candidate, lua, expected_sha):
     for number, row in enumerate(source.decode("utf-8-sig").splitlines(), 1):
         if not row.strip():
             continue
-        match = re.fullmatch(r"(.+?)\s+([0-9]+):([0-9]+(?:[-–][0-9]+)?[a-z]?)\s+(.+)", row.strip())
+        match = re.fullmatch(r"(.+?)\s+([0-9]+):([0-9]+(?:[-–][0-9]+)?[a-z]?)(?:[ \t](.*))?", row)
         if not match:
             raise ValueError(f"Unrecognized source record {number}")
         book, chapter, verse, words = match.groups()
+        words = words if words is not None else ''
         code = ALIASES[book.upper().replace(" ", "").replace(".", "")]
         key = (code, int(chapter), verse)
         if key in seen:
