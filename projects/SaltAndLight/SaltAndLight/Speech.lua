@@ -4,6 +4,8 @@ local speech = {}
 addon.speech = speech
 local settings, eventFrame, active, pending, utterance, chunks, cursor, nextChapter, passage, ready, deadline
 local segmentNow, startedEvent, dragging, shownSegment
+local readyAt, ackUntil, retryCount, traceEnabled
+local function trace(message) if traceEnabled then print("Of Salt and Earth audio trace: "..message) end end
 local function tell(text) print("Of Salt and Earth audio: "..text) end
 local function api()
     return C_VoiceChat and type(C_VoiceChat.SpeakText)=="function" and type(C_VoiceChat.GetTtsVoices)=="function" and type(C_VoiceChat.StopSpeakingText)=="function"
@@ -63,8 +65,23 @@ function speech.makeSegments(p,startVerse)
     end
     return out
 end
+-- Combine short adjacent verses into natural bounded utterances. This avoids unnecessary
+-- engine transitions and minimum-duration errors. Captions describe the exact spoken group.
+function speech.makeReadingSegments(p,startVerse)
+    local verses=speech.makeSegments(p,startVerse)
+    if not verses then return nil end
+    local out={}
+    for _,v in ipairs(verses) do
+        local prev=out[#out]
+        if prev and #prev.spoken+#v.spoken+1<=460 then
+            prev.text=prev.text.." "..v.text; prev.spoken=prev.spoken.." "..v.spoken
+            prev.lastVerse=v.verse
+        else out[#out+1]={verse=v.verse,lastVerse=v.verse,text=v.text,spoken=v.spoken} end
+    end
+    return out
+end
 function speech.makeChunks(p)
-    local segments=speech.makeSegments(p)
+    local segments=speech.makeReadingSegments(p)
     if not segments then return nil end
     local result={}; for _,entry in ipairs(segments) do result[#result+1]=entry.spoken end
     return result
@@ -79,18 +96,15 @@ local function captionShow(segment)
         overlay=CreateFrame("Frame","SaltAndLightNarrationFrame",UIParent,"BackdropTemplate")
         overlay:SetFrameStrata("HIGH"); overlay:SetClampedToScreen(true); overlay:SetMovable(true); overlay:EnableMouse(true)
         overlay:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=7,right=7,top=7,bottom=7}})
-        overlay:SetBackdropColor(.09,.075,.045,.91)
-        local icon=overlay:CreateTexture(nil,"ARTWORK"); icon:SetSize(42,42); icon:SetPoint("TOPLEFT",16,-17); icon:SetTexture("Interface\\AddOns\\SaltAndLight\\Icon")
-        overlay.title=overlay:CreateFontString(nil,"OVERLAY","GameFontNormal"); overlay.title:SetPoint("TOPLEFT",70,-17); overlay.title:SetPoint("TOPRIGHT",-125,-17); overlay.title:SetJustifyH("LEFT")
-        overlay.text=overlay:CreateFontString(nil,"OVERLAY","GameFontHighlight"); overlay.text:SetPoint("TOPLEFT",70,-39); overlay.text:SetPoint("TOPRIGHT",-20,-39); overlay.text:SetJustifyH("LEFT"); overlay.text:SetJustifyV("TOP"); overlay.text:SetWordWrap(true); overlay.text:SetSpacing(3)
+        overlay:SetBackdropColor(.04,.04,.04,.76)
+        overlay.title=overlay:CreateFontString(nil,"OVERLAY","GameFontNormalSmall"); overlay.title:SetPoint("TOP",0,-13); overlay.title:SetJustifyH("CENTER")
+        overlay.text=overlay:CreateFontString(nil,"OVERLAY","GameFontHighlight"); overlay.text:SetPoint("TOPLEFT",22,-33); overlay.text:SetPoint("TOPRIGHT",-22,-33); overlay.text:SetJustifyH("CENTER"); overlay.text:SetJustifyV("TOP"); overlay.text:SetWordWrap(true); overlay.text:SetSpacing(4)
         local f=overlay.text:GetFont(); if f then overlay.text:SetFont(f,settings.ttsCaptionFont,"") end
-        overlay.progress=overlay:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); overlay.progress:SetPoint("BOTTOMLEFT",20,15)
-        local function button(text,x,fn)
-            local b=CreateFrame("Button",nil,overlay,"UIPanelButtonTemplate"); b:SetSize(60,24); b:SetPoint("BOTTOMRIGHT",x,10); b:SetText(text); b:SetScript("OnClick",fn); return b
-        end
-        button("Stop",-15,function() speech.stop() end)
-        button("Hide",-80,function() settings.ttsCaptions=false; captionHide() end)
-        button("Width",-145,function() settings.ttsCaptionWidth=settings.ttsCaptionWidth>=840 and 420 or settings.ttsCaptionWidth+140; if shownSegment then captionShow(shownSegment) end end)
+        local stop=CreateFrame("Button",nil,overlay,"UIPanelButtonTemplate"); stop:SetSize(54,21); stop:SetPoint("TOPRIGHT",-12,-8); stop:SetText("Stop"); stop:SetScript("OnClick",function() speech.stop() end)
+        local hide=CreateFrame("Button",nil,overlay,"UIPanelButtonTemplate"); hide:SetSize(54,21); hide:SetPoint("TOPLEFT",12,-8); hide:SetText("Hide"); hide:SetScript("OnClick",function() settings.ttsCaptions=false; captionHide() end)
+        stop:Hide(); hide:Hide()
+        overlay:SetScript("OnEnter",function() stop:Show(); hide:Show() end)
+        overlay:SetScript("OnLeave",function() stop:Hide(); hide:Hide() end)
         overlay:RegisterForDrag("LeftButton"); overlay:SetScript("OnDragStart",function() dragging=true; overlay:StartMoving() end)
         overlay:SetScript("OnDragStop",function() overlay:StopMovingOrSizing(); dragging=false; local x,y=overlay:GetCenter(); local cx,cy=UIParent:GetCenter(); if x and y and cx and cy then settings.ttsCaptionX=x-cx; settings.ttsCaptionY=y-cy end end)
     end
@@ -102,11 +116,12 @@ local function captionShow(segment)
     local width=math.min(settings.ttsCaptionWidth, math.max(320,UIParent:GetWidth()-24))
     overlay:SetWidth(width)
     local f=overlay.text:GetFont(); if f then overlay.text:SetFont(f,settings.ttsCaptionFont,"") end
-    if settings.ttsCaptionContrast then overlay:SetBackdropColor(0,0,0,.98); overlay.text:SetTextColor(1,1,1) else overlay:SetBackdropColor(.09,.075,.045,.91); overlay.text:SetTextColor(1,.95,.83) end
-    overlay.title:SetText("OF SALT AND EARTH  •  "..plain(passage.ref).."  |cffd9b96e v."..plain(segment.verse).."|r")
-    overlay.text:SetWidth(width-90); overlay.text:SetText(plain(segment.text))
-    overlay.progress:SetText((addon.translation or "KJV").." • segment "..cursor.." / "..#chunks)
-    overlay:SetHeight(math.max(125,overlay.text:GetStringHeight()+83)); overlay:Show()
+    if settings.ttsCaptionContrast then overlay:SetBackdropColor(0,0,0,.98); overlay.text:SetTextColor(1,1,1) else overlay:SetBackdropColor(.04,.04,.04,.76); overlay.text:SetTextColor(1,.97,.91) end
+    local ref=segment.verse
+    if segment.lastVerse and segment.lastVerse~=ref then ref=ref.."–"..segment.lastVerse end
+    overlay.title:SetText(plain(passage.ref)..":"..plain(ref))
+    overlay.text:SetWidth(width-44); overlay.text:SetText(plain(segment.text))
+    overlay:SetHeight(math.max(68,overlay.text:GetStringHeight()+49)); overlay:Show()
 end
 local function showStarted(segment)
     if not segment or shownSegment==segment then return end
@@ -117,15 +132,19 @@ local function showStarted(segment)
 end
 local function clear()
     active,pending,utterance,ready,deadline=false,false,nil,false,nil
+    readyAt,ackUntil,retryCount=nil,nil,0
+    if addon.onSpeechState then addon.onSpeechState(false) end
     chunks,cursor,nextChapter,passage=nil,nil,nil,nil
     segmentNow,shownSegment=nil,nil
     captionHide()
     if addon.onSpeechCaption then addon.onSpeechCaption(nil) end
     if eventFrame then eventFrame:SetScript("OnUpdate",nil) end
 end
+function speech.isActive() return active==true end
 function speech.stop()
-    if active and api() then pcall(C_VoiceChat.StopSpeakingText) end
+    local wasActive=active
     clear()
+    if wasActive and api() then pcall(C_VoiceChat.StopSpeakingText) end
 end
 local function fail(reason)
     -- Stop our sequence; don't blindly stop unrelated speech after a failure.
@@ -137,39 +156,43 @@ end
 local pump
 local function onUpdate()
     if not active then return end
-    if deadline and now()>deadline then fail("Playback events timed out. Use Listen again or check installed voices."); return end
-    if ready then ready=false; pump() end
+    if pending and ackUntil and now()>ackUntil then fail("Speech engine did not acknowledge the request. Try /bible audio trace on, then Listen."); return end
+    if deadline and now()>deadline then fail("Playback events timed out. Use /bible audio trace on to diagnose."); return end
+    if ready and now()>=(readyAt or 0) then ready=false; pump() end
 end
 pump=function()
     if not active then return end
     if cursor>#chunks then
         local p=settings.ttsContinuous and nextChapter and nextChapter(passage)
         if not p then clear(); tell("Reading finished."); return end
-        passage=p; chunks=speech.makeSegments(p); cursor=1
+        passage=p; chunks=speech.makeReadingSegments(p); cursor=1
         if not chunks or #chunks==0 then fail("Unable to prepare next chapter."); return end
     end
     local id=voice()
     if id==nil then fail("No installed local voice available."); return end
-    pending=true; utterance=nil; deadline=now()+180
-    -- SPEAK_TEXT_UPDATE is documented as synchronous; bind the returned event ID
-    -- only during our call. Never adopt an unrelated addon's asynchronous event.
+    pending=true; utterance=nil; deadline=now()+180; ackUntil=now()+3
+    -- Accept a delayed acknowledgement only within the short request window.
+    -- The client shares native speech events; run one TTS addon at a time.
     local segment=chunks[cursor]
     segmentNow=segment; shownSegment=nil
+    trace("request "..cursor.." / "..#chunks)
     local ok=pcall(C_VoiceChat.SpeakText,id,segment.spoken,settings.ttsRate,settings.ttsVolume,false)
-    pending=false
     if not ok then fail("Native speech request failed."); return end
-    if active and not utterance then fail("Could not identify playback request. Continuous playback disabled for this request."); return end
-    if active and not startedEvent then showStarted(segment) end
 end
 local function event(_,ev,a,b)
     if not active then return end
+    trace(ev.." "..tostring(a).." "..tostring(b))
     if ev=="VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE" and pending then
-        if (a==0 or a==6) and type(b)=="number" then utterance=b
+        if (a==0 or a==6) and type(b)=="number" then
+            utterance=b; pending=false; ackUntil=nil
+            if not startedEvent then showStarted(segmentNow) end
+        elseif a==8 and (retryCount or 0)<1 then
+            retryCount=(retryCount or 0)+1; pending=false; ready=true; readyAt=now()+.65; ackUntil=nil
         else fail("Speech engine rejected request (status "..tostring(a)..").") end
     elseif ev=="VOICE_CHAT_TTS_PLAYBACK_STARTED" and utterance~=nil and a==utterance then
         showStarted(segmentNow)
     elseif ev=="VOICE_CHAT_TTS_PLAYBACK_FINISHED" and utterance~=nil and a==utterance then
-        utterance=nil; cursor=cursor+1; ready=true; deadline=now()+180
+        utterance=nil; cursor=cursor+1; ready=true; readyAt=now()+.25; retryCount=0; deadline=now()+180
         segmentNow,shownSegment=nil,nil; captionHide()
         if addon.onSpeechCaption then addon.onSpeechCaption(nil) end
     elseif ev=="VOICE_CHAT_TTS_PLAYBACK_FAILED" and utterance~=nil and a==utterance then
@@ -192,10 +215,10 @@ function speech.listen(p,following,startVerse)
     if not api() or not events() then tell("Native narration is unavailable on this client."); return end
     if voice()==nil then tell("No local TTS voice found. Install a Windows speech voice and restart WoW."); return end
     if active then speech.stop() end
-    local list=speech.makeSegments(p,startVerse)
+    local list=speech.makeReadingSegments(p,startVerse)
     if not list or #list==0 then tell("Cannot prepare this reading."); return end
     passage,chunks,cursor,nextChapter=p,list,1,following
-    active=true; eventFrame:SetScript("OnUpdate",onUpdate); pump()
+    active=true; retryCount=0; if addon.onSpeechState then addon.onSpeechState(true) end; eventFrame:SetScript("OnUpdate",onUpdate); pump()
 end
 function speech.command(cmd,p,following,startVerse)
     if cmd=="listen" then speech.listen(p,following,startVerse); return true end
@@ -207,6 +230,7 @@ function speech.command(cmd,p,following,startVerse)
         local list=voices()
         if value=="" then for i,v in ipairs(list) do tell(i..": "..tostring(v.name or v.voiceID)) end
         else local i=tonumber(value); if i and list[i] then settings.ttsVoice=list[i].voiceID; tell("Voice: "..tostring(list[i].name or list[i].voiceID)) else tell("Choose a listed voice number.") end end
+    elseif option=="trace" and (value=="on" or value=="off") then traceEnabled=value=="on"; tell("Event trace "..value.." (no Scripture or journal text).")
     elseif option=="rate" and tonumber(value) then settings.ttsRate=number(value,0,-5,5); tell("Rate "..settings.ttsRate)
     elseif option=="volume" and tonumber(value) then settings.ttsVolume=number(value,70,0,100); tell("Volume "..settings.ttsVolume)
     elseif option=="font" and tonumber(value) then settings.ttsCaptionFont=number(value,18,14,28); if shownSegment then captionShow(shownSegment) end; tell("Caption font "..settings.ttsCaptionFont)
