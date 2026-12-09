@@ -82,12 +82,23 @@ local function input(parent,w,x,y)
     local e=CreateFrame("EditBox",nil,parent,"InputBoxTemplate"); e:SetSize(w,25); e:SetPoint("TOPLEFT",x,y); e:SetAutoFocus(false)
     e:SetScript("OnEscapePressed",function(self) self:ClearFocus() end); return e
 end
+local function verseRecord(line)
+    local n,t=line:match("^(%d+[%-%d]*[a-z]?)%s+(.*)$")
+    if not n then n,t=line:match("^(%d+–%d+[a-z]?)%s+(.*)$") end
+    return n,t
+end
+local function verseContains(n,verse)
+    if not n or not verse then return false end
+    local first=tonumber(n:match("^%d+"))
+    local last=tonumber(n:match("[-–](%d+)")) or first
+    return first and last and verse>=first and verse<=last
+end
 local function renderText(p, verse)
     local result={}
     for line in (p.text.."\n"):gmatch("([^\n]*)\n") do
-        local n,t=line:match("^(%d+[%-%d]*[a-z]?)%s+(.*)$")
+        local n,t=verseRecord(line)
         if n then
-            local color=(verse and tonumber(n:match("^%d+"))==verse) and "|cffffff80" or "|cffffcf68"
+            local color=verseContains(n,verse) and "|cffffff80" or "|cffffcf68"
             result[#result+1]=color..n.."|r  "..plain(t)
         elseif line~="" then result[#result+1]=plain(line) end
     end
@@ -135,7 +146,7 @@ local function render(index,verse)
     if verse and current then
         -- Scroll approximately to the verse while keeping the actual verse number highlighted.
         local n,total=0,0; local found=false
-        for line in (current.text.."\n"):gmatch("([^\n]*)\n") do local v=line:match("^(%d+)[%-%d]*[a-z]?%s"); if v then total=total+1; if not found then if tonumber(v)==verse then found=true else n=n+1 end end end end
+        for line in (current.text.."\n"):gmatch("([^\n]*)\n") do local v=verseRecord(line); if v then total=total+1; if not found then if verseContains(v,verse) then found=true else n=n+1 end end end end
         if found and total>1 then scroll:SetVerticalScroll(clamp(n/total*page:GetHeight(),0,math.max(0,page:GetHeight()-scroll:GetHeight()))) end
     end
 end
