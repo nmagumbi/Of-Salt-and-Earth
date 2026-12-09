@@ -242,7 +242,7 @@ local function build()
     local more=button(frame,"More",62,0,-45,function()
         local actions={"Find Scripture","Journal",current and db.bookmarks[current.id] and "Remove bookmark" or "Bookmark passage","Saved bookmarks","Reader settings","Return to reading"}
         choose("More",actions,0,function(n)
-            if n==1 then searchPanel:Show(); searchBox:SetFocus()
+            if n==1 then setMode("Scripture",db.last); searchPanel:Show(); searchBox:SetFocus()
             elseif n==2 then addon.journal.open(current,frame)
             elseif n==3 and current then mark:GetScript("OnClick")()
             elseif n==4 then setMode("Bookmarks",db.last)
