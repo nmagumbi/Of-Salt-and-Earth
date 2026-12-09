@@ -5,6 +5,7 @@ addon.speech = speech
 local settings, eventFrame, active, pending, utterance, chunks, cursor, nextChapter, passage, ready, deadline
 local segmentNow, startedEvent, dragging, shownSegment
 local readyAt, ackUntil, retryCount, traceEnabled
+local startUntil, earlyStarted, earlyFinished
 local function trace(message) if traceEnabled then print("Of Salt and Earth audio trace: "..message) end end
 local function tell(text) print("Of Salt and Earth audio: "..text) end
 local function api()
@@ -102,9 +103,11 @@ local function captionShow(segment)
         local f=overlay.text:GetFont(); if f then overlay.text:SetFont(f,settings.ttsCaptionFont,"") end
         local stop=CreateFrame("Button",nil,overlay,"UIPanelButtonTemplate"); stop:SetSize(54,21); stop:SetPoint("TOPRIGHT",-12,-8); stop:SetText("Stop"); stop:SetScript("OnClick",function() speech.stop() end)
         local hide=CreateFrame("Button",nil,overlay,"UIPanelButtonTemplate"); hide:SetSize(54,21); hide:SetPoint("TOPLEFT",12,-8); hide:SetText("Hide"); hide:SetScript("OnClick",function() settings.ttsCaptions=false; captionHide() end)
-        stop:Hide(); hide:Hide()
-        overlay:SetScript("OnEnter",function() stop:Show(); hide:Show() end)
-        overlay:SetScript("OnLeave",function() stop:Hide(); hide:Hide() end)
+        -- Stop stays discoverable and clickable; no parent/child hover flicker.
+        hide:Hide()
+        overlay:SetScript("OnEnter",function() hide:Show() end)
+        overlay:SetScript("OnLeave",function() if not hide:IsMouseOver() then hide:Hide() end end)
+        hide:SetScript("OnLeave",function() if not overlay:IsMouseOver() then hide:Hide() end end)
         overlay:RegisterForDrag("LeftButton"); overlay:SetScript("OnDragStart",function() dragging=true; overlay:StartMoving() end)
         overlay:SetScript("OnDragStop",function() overlay:StopMovingOrSizing(); dragging=false; local x,y=overlay:GetCenter(); local cx,cy=UIParent:GetCenter(); if x and y and cx and cy then settings.ttsCaptionX=x-cx; settings.ttsCaptionY=y-cy end end)
     end
@@ -118,7 +121,7 @@ local function captionShow(segment)
     local f=overlay.text:GetFont(); if f then overlay.text:SetFont(f,settings.ttsCaptionFont,"") end
     if settings.ttsCaptionContrast then overlay:SetBackdropColor(0,0,0,.98); overlay.text:SetTextColor(1,1,1) else overlay:SetBackdropColor(.04,.04,.04,.76); overlay.text:SetTextColor(1,.97,.91) end
     local ref=segment.verse
-    if segment.lastVerse and segment.lastVerse~=ref then ref=ref.."–"..segment.lastVerse end
+    if segment.lastVerse and segment.lastVerse~=ref then ref=(ref:match("^%d+") or ref).."–"..(segment.lastVerse:match("(%d+)[a-z]?$") or segment.lastVerse) end
     overlay.title:SetText(plain(passage.ref)..":"..plain(ref))
     overlay.text:SetWidth(width-44); overlay.text:SetText(plain(segment.text))
     overlay:SetHeight(math.max(68,overlay.text:GetStringHeight()+49)); overlay:Show()
@@ -133,6 +136,7 @@ end
 local function clear()
     active,pending,utterance,ready,deadline=false,false,nil,false,nil
     readyAt,ackUntil,retryCount=nil,nil,0
+    startUntil,earlyStarted,earlyFinished=nil,nil,nil
     if addon.onSpeechState then addon.onSpeechState(false) end
     chunks,cursor,nextChapter,passage=nil,nil,nil,nil
     segmentNow,shownSegment=nil,nil
@@ -157,7 +161,8 @@ local pump
 local function onUpdate()
     if not active then return end
     if pending and ackUntil and now()>ackUntil then fail("Speech engine did not acknowledge the request. Try /bible audio trace on, then Listen."); return end
-    if deadline and now()>deadline then fail("Playback events timed out. Use /bible audio trace on to diagnose."); return end
+    if startUntil and now()>startUntil then fail("Playback did not report starting. Use /bible resume to retry the same passage; /bible audio trace on for diagnostics."); return end
+    if deadline and now()>deadline then fail("Playback completion was not confirmed. Use /bible resume to retry the same passage."); return end
     if ready and now()>=(readyAt or 0) then ready=false; pump() end
 end
 pump=function()
@@ -170,14 +175,22 @@ pump=function()
     end
     local id=voice()
     if id==nil then fail("No installed local voice available."); return end
-    pending=true; utterance=nil; deadline=now()+180; ackUntil=now()+3
+    pending=true; utterance=nil; deadline=now()+180; ackUntil=now()+5
+    startUntil=nil; earlyStarted=nil; earlyFinished=nil
     -- Accept a delayed acknowledgement only within the short request window.
     -- The client shares native speech events; run one TTS addon at a time.
     local segment=chunks[cursor]
     segmentNow=segment; shownSegment=nil
+    -- Save the requested position before asking the engine; never skip an unconfirmed group.
+    settings.ttsResume={id=passage.id,verse=segment.verse}
     trace("request "..cursor.." / "..#chunks)
     local ok=pcall(C_VoiceChat.SpeakText,id,segment.spoken,settings.ttsRate,settings.ttsVolume,false)
     if not ok then fail("Native speech request failed."); return end
+end
+local function complete()
+    utterance=nil; startUntil=nil; cursor=cursor+1; ready=true; readyAt=now()+.35; retryCount=0; deadline=now()+180
+    segmentNow,shownSegment=nil,nil
+    -- Keep the last caption visible during the short transition, avoiding flicker.
 end
 local function event(_,ev,a,b)
     if not active then return end
@@ -185,16 +198,19 @@ local function event(_,ev,a,b)
     if ev=="VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE" and pending then
         if (a==0 or a==6) and type(b)=="number" then
             utterance=b; pending=false; ackUntil=nil
-            if not startedEvent then showStarted(segmentNow) end
+            startUntil=startedEvent and now()+15 or nil
+            if not startedEvent or earlyStarted==b then startUntil=nil; showStarted(segmentNow) end
+            if earlyFinished==b then showStarted(segmentNow); complete() end
+            earlyStarted,earlyFinished=nil,nil
         elseif a==8 and (retryCount or 0)<1 then
             retryCount=(retryCount or 0)+1; pending=false; ready=true; readyAt=now()+.65; ackUntil=nil
         else fail("Speech engine rejected request (status "..tostring(a)..").") end
-    elseif ev=="VOICE_CHAT_TTS_PLAYBACK_STARTED" and utterance~=nil and a==utterance then
-        showStarted(segmentNow)
-    elseif ev=="VOICE_CHAT_TTS_PLAYBACK_FINISHED" and utterance~=nil and a==utterance then
-        utterance=nil; cursor=cursor+1; ready=true; readyAt=now()+.25; retryCount=0; deadline=now()+180
-        segmentNow,shownSegment=nil,nil; captionHide()
-        if addon.onSpeechCaption then addon.onSpeechCaption(nil) end
+    elseif ev=="VOICE_CHAT_TTS_PLAYBACK_STARTED" then
+        if utterance~=nil and a==utterance then startUntil=nil; showStarted(segmentNow)
+        elseif pending and type(a)=="number" then earlyStarted=a end
+    elseif ev=="VOICE_CHAT_TTS_PLAYBACK_FINISHED" then
+        if utterance~=nil and a==utterance then complete()
+        elseif pending and type(a)=="number" then earlyFinished=a end
     elseif ev=="VOICE_CHAT_TTS_PLAYBACK_FAILED" and utterance~=nil and a==utterance then
         fail("Speech playback failed (status "..tostring(b)..").")
     elseif ev=="PLAYER_LOGOUT" then speech.stop() end
