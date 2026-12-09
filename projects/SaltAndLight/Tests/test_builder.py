@@ -7,7 +7,7 @@ from verify_webp import verify
 class BuilderTests(unittest.TestCase):
     def fixture(self):
         # Synthetic non-Scripture records; exercise full chapter coverage and Unicode.
-        return "\n".join(f"{code} {chapter}:{verse} synthetic café" for code, _, n in build.BOOKS
+        return "\n".join(f"{code} {chapter}:{verse}" + (" " if (code,chapter,verse)==("LUK",17,26) else " synthetic café") for code, _, n in build.BOOKS
                         for chapter in range(1,n+1) for verse in range(1,27)).encode()
     def test_canon(self):
         raw=self.fixture()
@@ -16,13 +16,16 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(len(data),1189)
         self.assertEqual(count,1189*26)
         self.assertEqual(data["GEN",1][0],("1","synthetic café"))
+        self.assertEqual(data["LUK",17][-1],("26",""))
     def test_candidate_round_trip_and_mutation(self):
         with tempfile.TemporaryDirectory() as d:
             archive, candidate, altered = (Path(d)/name for name in ("source.zip","candidate.zip","altered.zip"))
             with zipfile.ZipFile(archive,"w") as z:
                 z.writestr("engwebp_vpl.txt",self.fixture())
             sha=hashlib.sha256(archive.read_bytes()).hexdigest()
-            build.build(archive,candidate)
+            build.build(archive,candidate,sha)
+            with self.assertRaisesRegex(ValueError,'SHA-256'):
+                build.build(archive,candidate,'0'*64)
             verify(archive,candidate,"lua5.1",sha)
             with zipfile.ZipFile(candidate) as src, zipfile.ZipFile(altered,"w") as dst:
                 for n in src.namelist():
