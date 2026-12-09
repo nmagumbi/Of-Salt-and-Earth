@@ -52,6 +52,8 @@ def verify(archive, candidate, lua, expected_sha):
             raise ValueError("Source digest missing in notice")
         toc = z.read("SaltAndLight/SaltAndLight.toc").decode()
         readme = z.read("SaltAndLight/README.txt").decode()
+        if "## Title: Of Salt and Earth" not in toc or "KJV" in toc or "KJV" in readme or "Of Salt and Earth" not in readme:
+            raise ValueError("Candidate branding or translation notice mismatch")
         if not all("WEBP" in v and "public domain" in v for v in (toc, readme, notice)):
             raise ValueError("Missing translation rights notice")
         data = z.read("SaltAndLight/Data.lua")
