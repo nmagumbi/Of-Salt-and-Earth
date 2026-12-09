@@ -2,7 +2,7 @@
 ## Title: Of Salt and Earth
 ## Notes: Offline Scripture, study and private reflections. Alpha edition.
 ## Author: Of Salt and Earth project
-## Version: 0.3.2-alpha
+## Version: 0.3.3-alpha
 ## X-Scripture: KJV development excerpts; rights vary by jurisdiction; not release text.
 ## X-License: MIT (software only)
 ## SavedVariables: SaltAndLightDB, SaltAndLightRecoveryDB
