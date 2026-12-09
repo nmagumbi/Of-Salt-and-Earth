@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Salt & Light
+## Notes: Offline Scripture, study and private reflections. Alpha edition.
+## Author: Salt & Light project
+## Version: 0.2.0-alpha
+## SavedVariables: SaltAndLightDB
+## IconTexture: Interface\AddOns\SaltAndLight\Icon
+Data.lua
+Core.lua
