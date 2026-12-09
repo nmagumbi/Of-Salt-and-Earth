@@ -1,0 +1,56 @@
+name: Salt & Light checks
+on:
+  pull_request:
+  push:
+    branches: [main, 'review/**']
+  workflow_dispatch:
+    inputs:
+      official_sha256:
+        description: Independently retrieved official WEBP archive SHA-256 (optional for basic checks)
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  alpha:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/SaltAndLight
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Lua syntax
+        run: |
+          luac5.1 -p SaltAndLight/Core.lua
+          luac5.1 -p SaltAndLight/Data.lua
+          luac5.1 -p Tests/schema.lua
+      - name: Database migration checks
+        run: lua5.1 Tests/schema.lua
+      - name: Synthetic importer tests
+        run: python3 -m unittest discover -s Tests -p 'test_*.py'
+  official-webp:
+    if: github.event_name == 'workflow_dispatch' && inputs.official_sha256 != ''
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/SaltAndLight
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Retrieve official WEBP and verify pinned checksum
+        env:
+          EXPECTED_SHA: ${{ inputs.official_sha256 }}
+        run: |
+          set -eu
+          printf '%s' "$EXPECTED_SHA" | grep -Eq '^[a-fA-F0-9]{64}$'
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 https://ebible.org/Scriptures/engwebp_vpl.zip -o /tmp/engwebp_vpl.zip
+          python3 -c 'import hashlib,os,pathlib; assert hashlib.sha256(pathlib.Path("/tmp/engwebp_vpl.zip").read_bytes()).hexdigest()==os.environ["EXPECTED_SHA"].lower()'
+      - name: Build and independently compare candidate
+        env:
+          EXPECTED_SHA: ${{ inputs.official_sha256 }}
+        run: |
+          python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip
+          python3 verify_webp.py /tmp/engwebp_vpl.zip /tmp/candidate.zip --sha256 "$EXPECTED_SHA"
