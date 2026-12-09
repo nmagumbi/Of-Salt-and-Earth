@@ -1,5 +1,11 @@
-Developer-only full WEBP builder for the 0.2.0 UI.
-Download the official archive: https://ebible.org/Scriptures/engwebp_vpl.zip
-Install Python 3, extract this developer kit, and run:
-  python build.py engwebp_vpl.zip
-The builder checks book/chapter coverage and verse-record counts, writes a source checksum and produces SaltAndLight-v0.2.0-beta.zip. It has not been tested against the official archive because the archive was inaccessible here. Verify text integrity and test in-game before publishing. The alpha notes and bookmarks are copied to matching WEBP chapters on first load; original records remain in SavedVariables. No need for Python on players' computers.
+Developer-only WEBP candidate build (not a release).
+Download official archive: https://ebible.org/Scriptures/engwebp_vpl.zip
+Obtain archive SHA-256 independently and record retrieval date.
+Requirements: Python 3 and Lua 5.1 for verification.
+From projects/SaltAndLight:
+  python3 build.py engwebp_vpl.zip --out candidate.zip
+  python3 verify_webp.py engwebp_vpl.zip candidate.zip --sha256 <trusted archive SHA-256>
+  python3 -m unittest discover -s Tests -p 'test_*.py'
+  lua5.1 Tests/schema.lua
+
+The verifier compares actual Lua chapter/verse text against independently parsed VPL rows, sharing only the canonical book map. It verifies package structure, source digests and rights notices. The official archive has not been validated here; synthetic fixtures do not establish Scripture fidelity. Keep candidate ZIPs private until all release gates and owner approval pass. Do not publish or tag a beta until verified. GitHub Actions supports these basic checks and an optional manual official archive verification once the workflow is available on the default branch. No automatic publishing.
