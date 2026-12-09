@@ -7,3 +7,5 @@
 - v0.3: reading plans and guided studies.
 - v0.4: opt-in fellowship, no automatic broadcasts.
 - v1.0: independent review, live tests, original artwork, documentation and owner-approved CurseForge release.
+
+- v0.2.2-alpha / WEBP playtest candidate: optional native Scripture narration (Listen, Stop, voice/rate/volume and opt-in continuous chapters); provenance notes and verified-build artifact. Benchmark before changing data architecture; live audio and source spot-check gates pending.
