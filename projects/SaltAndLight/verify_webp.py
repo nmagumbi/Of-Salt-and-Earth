@@ -40,6 +40,9 @@ def verify(archive, candidate, lua, expected_sha):
         for chapter in range(1, count + 1):
             expected.append(f"H\twebp-{code.lower()}-{chapter}\t{name} {chapter}\t{name}\n")
             expected.extend(f"V\t{row}\n" for row in records[code, chapter])
+            words = " ".join(row.split(" ", 1)[1] for row in records[code, chapter])
+            normalized = " ".join(re.split(r"[ \t\r\n\v\f]+", words.strip(" \t\r\n\v\f")))
+            expected.append("A\t" + normalized.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "\n")
     with zipfile.ZipFile(candidate) as z:
         names = z.namelist()
         required = {"SaltAndLight/Core.lua", "SaltAndLight/Speech.lua", "SaltAndLight/Journal.lua", "SaltAndLight/Data.lua", "SaltAndLight/SaltAndLight.toc",
@@ -57,28 +60,36 @@ def verify(archive, candidate, lua, expected_sha):
         if not all("WEBP" in v and "public domain" in v for v in (toc, readme, notice)):
             raise ValueError("Missing translation rights notice")
         data = z.read("SaltAndLight/Data.lua")
+        narration = z.read("SaltAndLight/Speech.lua")
     script = r'''
 local addon={}
 assert(loadfile(arg[1]))("SaltAndLight", addon)
 assert(addon.translation=="WEBP" and addon.fullBible==true)
 assert(#addon.passages==1189)
+assert(loadfile(arg[2]))("SaltAndLight",addon)
 for _,p in ipairs(addon.passages) do
     io.write("H\t",p.id,"\t",p.ref,"\t",p.title,"\n")
     for row in (p.text.."\n"):gmatch("([^\n]*)\n") do
         if row~="" then io.write("V\t",row,"\n") end
     end
+    local groups=assert(addon.speech.makeReadingSegments(p), "Cannot parse narration for "..p.id)
+    local parts={}
+    for _,g in ipairs(groups) do assert(#g.spoken<=500 and #g.spoken>0); parts[#parts+1]=g.spoken end
+    io.write("A\t",table.concat(parts," "),"\n")
 end
 '''
     with tempfile.TemporaryDirectory() as d:
         reader, payload = Path(d)/"read.lua", Path(d)/"Data.lua"
         reader.write_text(script, encoding="utf-8")
         payload.write_bytes(data)
-        result = subprocess.run([lua, str(reader), str(payload)], check=True, capture_output=True, timeout=120)
+        speech = Path(d)/"Speech.lua"
+        speech.write_bytes(narration)
+        result = subprocess.run([lua, str(reader), str(payload), str(speech)], check=True, capture_output=True, timeout=120)
     wanted = "".join(expected).encode("utf-8")
     if result.stdout != wanted:
         # Do not print Scripture or private information in CI logs.
         raise ValueError("Generated Lua chapter/verse identifiers or text differ from the official source")
-    print(f"Verified 66 books, 1189 chapters, {len(seen)} verse records")
+    print(f"Verified 66 books, 1189 chapters, {len(seen)} verse records; all chapter narration inputs preserve source words")
     print(f"Source archive SHA-256: {digest}")
     print(f"Candidate SHA-256: {hashlib.sha256(candidate.read_bytes()).hexdigest()}")
     print("Automated comparison passed; independent human review and live tests still required.")
