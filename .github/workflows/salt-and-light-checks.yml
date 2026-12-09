@@ -54,3 +54,24 @@ jobs:
         run: |
           python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip
           python3 verify_webp.py /tmp/engwebp_vpl.zip /tmp/candidate.zip --sha256 "$EXPECTED_SHA"
+  official-webp-smoke:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/SaltAndLight
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Retrieve official archive for smoke comparison only
+        run: |
+          set -eu
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 https://ebible.org/Scriptures/engwebp_vpl.zip -o /tmp/engwebp_vpl.zip
+          date -u
+          sha256sum /tmp/engwebp_vpl.zip
+          python3 -m zipfile -l /tmp/engwebp_vpl.zip
+          SHA=$(sha256sum /tmp/engwebp_vpl.zip | cut -d' ' -f1)
+          python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip
+          python3 verify_webp.py /tmp/engwebp_vpl.zip /tmp/candidate.zip --sha256 "$SHA"
+          echo "Smoke check only: independently pinned archive, independent review and live tests still required. No release uploaded."
