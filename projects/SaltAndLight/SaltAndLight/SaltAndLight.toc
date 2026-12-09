@@ -1,12 +1,13 @@
 ## Interface: 16001
-## Title: Salt & Light
+## Title: Of Salt and Earth
 ## Notes: Offline Scripture, study and private reflections. Alpha edition.
-## Author: Salt & Light project
-## Version: 0.2.2-alpha
+## Author: Of Salt and Earth project
+## Version: 0.3.0-alpha
 ## X-Scripture: KJV development excerpts; rights vary by jurisdiction; not release text.
 ## X-License: MIT (software only)
 ## SavedVariables: SaltAndLightDB, SaltAndLightRecoveryDB
 ## IconTexture: Interface\AddOns\SaltAndLight\Icon
 Data.lua
 Speech.lua
+Journal.lua
 Core.lua
