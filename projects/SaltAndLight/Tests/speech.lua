@@ -8,7 +8,7 @@ function CreateFrame() return {RegisterEvent=function() end, UnregisterAllEvents
 local clock=1
 local delayed=false
 function GetTime() return clock end
-local function tick(dt) clock=clock+(dt or .3); if scripts.OnUpdate then scripts.OnUpdate() end end
+local function tick(dt) clock=clock+(dt or .4); if scripts.OnUpdate then scripts.OnUpdate() end end
 C_VoiceChat={
  GetTtsVoices=function() return {{name="Test",voiceID=12}} end,
  SpeakText=function(id,text,rate,volume,overlap)
@@ -47,11 +47,30 @@ speech.listen(p); assert(#calls==before+1 and speech.isActive())
 tick(.5); assert(#calls==before+1)
 emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",6,serial); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial)
 emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); tick(.1); assert(#calls==before+1)
-tick(.2); assert(#calls==before+2)
+tick(.3); assert(#calls==before+2)
 emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",8,serial); tick(.2); assert(#calls==before+2)
 tick(.5); assert(#calls==before+3)
 emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",6,serial); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial)
 speech.stop(); assert(not speech.isActive())
+-- Reordered STARTED/FINISHED are correlated only after the matching acknowledgement.
+before=#calls
+speech.listen(p)
+emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial)
+emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial)
+emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",6,serial)
+tick(.4); assert(#calls==before+2)
+speech.stop()
+-- A lost completion never silently skips Scripture.
+before=#calls
+speech.listen(p)
+emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",6,serial)
+emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial)
+tick(181); assert(not speech.isActive() and #calls==before+1)
+assert(cfg.ttsResume.id==p.id and cfg.ttsResume.verse=="1")
+-- No acknowledgement: exit instead of blindly queuing another utterance.
+before=#calls
+speech.listen(p); tick(6)
+assert(not speech.isActive() and #calls==before+1)
 local stopped=#calls; delayed=false
 C_VoiceChat.GetTtsVoices=function() return {} end
 speech.listen(p); assert(#calls==stopped)
