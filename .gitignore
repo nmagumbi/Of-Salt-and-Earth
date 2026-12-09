@@ -1,0 +1,7 @@
+WTF/
+SavedVariables/
+.env
+.env.*
+*.key
+__pycache__/
+*.zip
