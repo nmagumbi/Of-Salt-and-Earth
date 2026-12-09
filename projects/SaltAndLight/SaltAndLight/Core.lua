@@ -90,10 +90,12 @@ end
 local function verseContains(n,verse)
     if not n or not verse then return false end
     local first=tonumber(n:match("^%d+"))
-    local last=tonumber(n:match("[-–](%d+)")) or first
+    local last=tonumber(n:match("%-(%d+)") or n:match("–(%d+)")) or first
     return first and last and verse>=first and verse<=last
 end
+local speakingPassage,speakingVerse
 local function renderText(p, verse)
+    if p==speakingPassage then verse=speakingVerse or verse end
     local result={}
     for line in (p.text.."\n"):gmatch("([^\n]*)\n") do
         local n,t=verseRecord(line)
@@ -109,6 +111,10 @@ local function resizePage()
     page:SetWidth(math.max(100,scroll:GetWidth())); body:SetWidth(math.max(90,scroll:GetWidth()-8))
     page:SetHeight(math.max(40,body:GetStringHeight()+16)); scroll:SetVerticalScroll(clamp(scroll:GetVerticalScroll(),0,math.max(0,page:GetHeight()-scroll:GetHeight())))
 
+end
+addon.onSpeechCaption=function(p,segment)
+    speakingPassage=p; speakingVerse=segment and tonumber(segment.verse:match("^%d+")) or nil
+    if frame and frame:IsShown() and current and body then body:SetText(renderText(current,verseBox and tonumber(verseBox:GetText()))); resizePage() end
 end
 local function updateAppearance()
     frame:SetBackdropColor(.12,.085,.055,settings.opacity)
