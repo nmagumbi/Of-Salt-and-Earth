@@ -5,13 +5,16 @@ local calls,stops= {},0
 local serial=0
 local function emit(ev,a,b) if scripts.OnEvent then scripts.OnEvent({},ev,a,b) end end
 function CreateFrame() return {RegisterEvent=function() end, UnregisterAllEvents=function() end, SetScript=function(_,key,fn) scripts[key]=fn end} end
-function GetTime() return 1 end
+local clock=1
+local delayed=false
+function GetTime() return clock end
+local function tick(dt) clock=clock+(dt or .3); if scripts.OnUpdate then scripts.OnUpdate() end end
 C_VoiceChat={
  GetTtsVoices=function() return {{name="Test",voiceID=12}} end,
  SpeakText=function(id,text,rate,volume,overlap)
    assert(id==12 and overlap==false and #text<=500)
    serial=serial+1; calls[#calls+1]={text=text,rate=rate,volume=volume}
-   emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",0,serial)
+   if not delayed then emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",0,serial) end
  end,
  StopSpeakingText=function() stops=stops+1 end,
 }
@@ -30,14 +33,27 @@ speech.listen(p,function(x) if x==p then return nextp end end)
 assert(#calls==1 and #captions==0)
 emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",999); assert(#captions==0)
 emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial); assert(captions[1].verse=="1" and captions[1].text==calls[1].text)
-emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",999); scripts.OnUpdate(); assert(#calls==1)
-emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); scripts.OnUpdate(); assert(#calls==2); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial)
-while #calls<=#chunks do emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); scripts.OnUpdate(); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial) end
+emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",999); tick(); assert(#calls==1)
+emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); tick(); assert(#calls==2); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial)
+while #calls<=#chunks do emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); tick(); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial) end
 assert(calls[#calls].text:find("More words.",1,true))
 assert(captions[#captions].ref=="Synthetic 2" and cfg.ttsResume.id=="synthetic-2")
 speech.stop(); assert(stops==1 and scripts.OnUpdate==nil)
 emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); assert(#calls==#chunks+1)
+local group=speech.makeReadingSegments({id="short",ref="Short 1",text="1 First sentence.\n\n2 Next sentence.\n\n3 \n\n4 Last sentence."})
+assert(#group==1 and group[1].verse=="1" and group[1].lastVerse=="4" and group[1].text=="First sentence. Next sentence. Last sentence.")
+local before=#calls; delayed=true
+speech.listen(p); assert(#calls==before+1 and speech.isActive())
+tick(.5); assert(#calls==before+1)
+emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",6,serial); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial)
+emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); tick(.1); assert(#calls==before+1)
+tick(.2); assert(#calls==before+2)
+emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",8,serial); tick(.2); assert(#calls==before+2)
+tick(.5); assert(#calls==before+3)
+emit("VOICE_CHAT_TTS_SPEAK_TEXT_UPDATE",6,serial); emit("VOICE_CHAT_TTS_PLAYBACK_STARTED",serial)
+speech.stop(); assert(not speech.isActive())
+local stopped=#calls; delayed=false
 C_VoiceChat.GetTtsVoices=function() return {} end
-speech.listen(p); assert(#calls==#chunks+1)
+speech.listen(p); assert(#calls==stopped)
 C_VoiceChat=nil; speech.listen(p); speech.stop()
 print("Narration chunk, event ownership, sequence, stop and unavailable-API checks passed")
