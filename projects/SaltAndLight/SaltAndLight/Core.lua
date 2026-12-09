@@ -125,6 +125,7 @@ local function buildChapters()
 end
 local function render(index,verse)
     saveNote(); position=index or 1; current=matches[position]; loadingNote=true
+    if verseBox then verseBox:SetText(verse and tostring(verse) or "") end
     if not current then
         heading:SetText("No matching readings"); body:SetText("Try a different search or selector."); prompt:SetText(""); mark:Disable(); status:SetText("0 results")
     else
@@ -219,7 +220,7 @@ local function build()
     local refLabel=frame:CreateFontString(nil,"OVERLAY","GameFontNormal"); refLabel:SetPoint("BOTTOMLEFT",22,88); refLabel:SetText("Reflection (original commentary)")
     prompt=frame:CreateFontString(nil,"OVERLAY","GameFontHighlight"); prompt:SetPoint("TOPLEFT",refLabel,"BOTTOMLEFT",0,-5); prompt:SetPoint("TOPRIGHT",frame,"BOTTOMRIGHT",-25,70); prompt:SetJustifyH("LEFT"); prompt:SetHeight(34); prompt:SetJustifyV("TOP")
     local footer=CreateFrame("Frame",nil,frame); footer:SetPoint("BOTTOMLEFT",18,23); footer:SetPoint("BOTTOMRIGHT",-18,23); footer:SetHeight(26)
-    button(footer,"Previous",76,0,0,function() if position>1 then render(position-1) end end); button(footer,"Next",58,80,0,function() if position<#matches then render(position+1) end end)
+    button(footer,"Previous",76,0,0,function() if position>1 then render(position-1) elseif mode=="Scripture" and current then for i,p in ipairs(passages) do if p==current and i>1 then setMode("Scripture",passages[i-1].id); break end end end end); button(footer,"Next",58,80,0,function() if position<#matches then render(position+1) elseif mode=="Scripture" and current then local p=followingPassage(current); if p then setMode("Scripture",p.id) end end end)
     mark=button(footer,"Bookmark",98,142,0,function() if not current then return end; local id=current.id; db.bookmarks[id]=not db.bookmarks[id] or nil; if mode=="Bookmarks" then rebuild(id) else mark:SetText(db.bookmarks[id] and "Unbookmark" or "Bookmark") end end)
     button(footer,"Listen",73,244,0,function() if addon.speech then addon.speech.listen(current,followingPassage,tonumber(verseBox:GetText())) end end)
     button(footer,"Stop",62,321,0,function() if addon.speech then addon.speech.stop() end end)
@@ -278,5 +279,5 @@ local function diagnostics()
     if rejectionReason then print("Of Salt and Earth: "..rejectionReason) end
     print("Live test: open reader, use a synthetic note, bookmark, /reload, verify persistence. Diagnostics never print journal contents.")
 end
-SLASH_SALTANDLIGHT1="/saltlight"; SLASH_SALTANDLIGHT2="/bible"
-SlashCmdList.SALTANDLIGHT=function(msg) local cmd=trim(msg or ""):lower(); if addon.speech and addon.speech.command(cmd,current,followingPassage,verseBox and tonumber(verseBox:GetText())) then return elseif cmd=="journal" then if db or init() then addon.journal.open(current,frame) end; return elseif cmd=="debug" or cmd=="test" then diagnostics(); return elseif cmd=="recover" or cmd=="recover confirm" then recover(cmd=="recover confirm"); return elseif cmd=="minimap" then if not db and not init() then return end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
+SLASH_SALTANDLIGHT1="/saltlight"; SLASH_SALTANDLIGHT2="/bible"; SLASH_SALTANDLIGHT3="/ofsaltandearth"
+SlashCmdList.SALTANDLIGHT=function(msg) local cmd=trim(msg or ""):lower(); if cmd=="resume" then if not db and not init() then return end; local r=settings.ttsResume; if type(r)=="table" then for _,p in ipairs(passages) do if p.id==r.id then addon.speech.listen(p,followingPassage,tonumber(tostring(r.verse):match("^%d+"))); return end end end; print("Of Salt and Earth: no saved narration position."); return end; if addon.speech and addon.speech.command(cmd,current,followingPassage,verseBox and tonumber(verseBox:GetText())) then return elseif cmd=="journal" then if db or init() then addon.journal.open(current,frame) end; return elseif cmd=="debug" or cmd=="test" then diagnostics(); return elseif cmd=="recover" or cmd=="recover confirm" then recover(cmd=="recover confirm"); return elseif cmd=="minimap" then if not db and not init() then return end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
