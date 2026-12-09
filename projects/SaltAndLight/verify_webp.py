@@ -42,7 +42,7 @@ def verify(archive, candidate, lua, expected_sha):
             expected.extend(f"V\t{row}\n" for row in records[code, chapter])
     with zipfile.ZipFile(candidate) as z:
         names = z.namelist()
-        required = {"SaltAndLight/Core.lua", "SaltAndLight/Speech.lua", "SaltAndLight/Data.lua", "SaltAndLight/SaltAndLight.toc",
+        required = {"SaltAndLight/Core.lua", "SaltAndLight/Speech.lua", "SaltAndLight/Journal.lua", "SaltAndLight/Data.lua", "SaltAndLight/SaltAndLight.toc",
                     "SaltAndLight/Icon.tga", "SaltAndLight/SCRIPTURE-NOTICE.txt",
                     "SaltAndLight/README.txt", "SaltAndLight/LICENSE"}
         if set(names) != required or len(names) != len(required) or z.testzip() is not None:
