@@ -17,18 +17,21 @@ C_VoiceChat={
 }
 assert(loadfile("SaltAndLight/Speech.lua"))("SaltAndLight",addon)
 local speech=addon.speech
-local p={ref="Synthetic 1",text="1 "..string.rep("word ",150).."\n\n2 \n\n3 Last words."}
-local nextp={ref="Synthetic 2",text="1 More words."}
+local p={id="synthetic-1",ref="Synthetic 1",text="1 "..string.rep("word ",150).."\n\n2 \n\n3 Last words."}
+local nextp={id="synthetic-2",ref="Synthetic 2",text="1 More words."}
 local cfg={ttsRate=999,ttsVolume=999,ttsContinuous=true}
 speech.configure(cfg); assert(cfg.ttsRate==5 and cfg.ttsVolume==100)
+local captions={}; addon.onSpeechCaption=function(p,segment) captions[#captions+1]={ref=p.ref,verse=segment.verse,text=segment.text} end
 local chunks=speech.makeChunks(p); assert(#chunks>1)
+local segments=speech.makeSegments(p,3); assert(#segments==1 and segments[1].verse=="3" and segments[1].text=="Last words.")
 assert(not table.concat(chunks," "):find("2 ",1,true))
 speech.listen(p,function(x) if x==p then return nextp end end)
-assert(#calls==1)
+assert(#calls==1 and captions[1].verse=="1" and captions[1].text==calls[1].text)
 emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",999); scripts.OnUpdate(); assert(#calls==1)
 emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); scripts.OnUpdate(); assert(#calls==2)
 while #calls<=#chunks do emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); scripts.OnUpdate() end
 assert(calls[#calls].text:find("More words.",1,true))
+assert(captions[#captions].ref=="Synthetic 2" and cfg.ttsResume.id=="synthetic-2")
 speech.stop(); assert(stops==1 and scripts.OnUpdate==nil)
 emit("VOICE_CHAT_TTS_PLAYBACK_FINISHED",serial); assert(#calls==#chunks+1)
 C_VoiceChat.GetTtsVoices=function() return {} end
