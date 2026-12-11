@@ -104,11 +104,11 @@ def build(src,out,expected_sha):
         if len(members)!=1: raise ValueError('Expected exactly one engwebp_vpl.txt from the official WEBP archive')
         raw=z.read(members[0])
     chapters,verses=parse(raw)
-    data=['local _, addon = ...','addon.translation = "WEBP"','addon.fullBible = true','addon.studyIDs = {["webp-mat-5"]=true,["webp-psa-23"]=true,["webp-jhn-13"]=true,["webp-gal-5"]=true,["webp-php-2"]=true,["webp-mat-11"]=true,["webp-eph-6"]=true}','addon.passages = {']
+    data=['local _, addon = ...','addon.translation = "WEBP"','addon.fullBible = true','addon.passages = {']
     for code,name,count in BOOKS:
         for c in range(1,count+1):
             rows=chapters[code,c]; ref=f'{name} {c}'; body='\n\n'.join(v+' '+t for v,t in rows)
-            data.append('    {id='+lua(f'webp-{code.lower()}-{c}')+', ref='+lua(ref)+', title='+lua(name)+', text='+lua(body)+', prompt='+lua('What does this chapter teach, and how can I respond in faith?')+'},')
+            data.append('    {id='+lua(f'webp-{code.lower()}-{c}')+', ref='+lua(ref)+', title='+lua(name)+', text='+lua(body)+'+'},')
     data.append('}')
     manifest=f'World English Bible Protestant Edition (WEBP), public domain.\nSource: https://ebible.org/Scriptures/engwebp_vpl.zip\nSource archive SHA-256: {archive_sha}\nSource text SHA-256: {hashlib.sha256(raw).hexdigest()}\n66 books; {len(chapters)} chapters; {verses} verse records.\nCandidate export; Scripture fidelity must be independently verified before release.\nWorld English Bible is a trademark of eBible.org.\nhttps://ebible.org/bible/details.php?id=engwebp\n'
     with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED) as z:
