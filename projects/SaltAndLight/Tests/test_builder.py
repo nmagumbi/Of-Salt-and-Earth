@@ -37,6 +37,19 @@ class BuilderTests(unittest.TestCase):
                 verify(archive,altered,"lua5.1",sha)
             with self.assertRaisesRegex(ValueError,"SHA-256"):
                 verify(archive,candidate,"lua5.1","0"*64)
+            # Reject common submission mistakes, before the package reaches CurseForge.
+            for kind, pattern in (("root","structure"),("toc","load order"),("identity","persistence identity"),("icon","icon header")):
+                with zipfile.ZipFile(candidate) as src, zipfile.ZipFile(altered,"w") as dst:
+                    for n in src.namelist():
+                        data=src.read(n)
+                        if kind=="toc" and n.endswith(".toc"): data=data.replace(b"Speech.lua",b"Missing.lua")
+                        if kind=="identity" and n.endswith(".toc"): data=data.replace(b"SaltAndLightRecoveryDB",b"WrongRecoveryDB")
+                        if kind=="icon" and n.endswith(".tga"): data=b""
+                        dst.writestr(n,data)
+                    if kind=="root": dst.writestr("README.txt",b"invalid loose root file")
+                with self.assertRaisesRegex(ValueError,pattern):
+                    verify(archive,altered,"lua5.1",sha)
+
     def test_duplicate(self):
         with self.assertRaisesRegex(ValueError,"Duplicate"):
             build.parse(self.fixture()+b"\nGEN 1:1 duplicate")
