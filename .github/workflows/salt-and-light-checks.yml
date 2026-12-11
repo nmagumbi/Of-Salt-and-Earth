@@ -88,15 +88,15 @@ jobs:
           echo "Smoke check against previously observed official archive digest only: independent pin confirmation, human review and live tests still required. No release uploaded."
       - name: Record candidate metadata
         run: |
-          mv /tmp/candidate.zip /tmp/SaltAndLight-v0.3.4-webp-candidate.zip
+          mv /tmp/candidate.zip /tmp/OfSaltAndEarth-v0.3.5-alpha.zip
           git rev-parse HEAD > /tmp/COMMIT.txt
-          sha256sum /tmp/SaltAndLight-v0.3.4-webp-candidate.zip > /tmp/SHA256.txt
+          sha256sum /tmp/OfSaltAndEarth-v0.3.5-alpha.zip > /tmp/SHA256.txt
       - name: Upload development candidate for owner playtest
         uses: actions/upload-artifact@v4
         with:
           name: SaltAndLight-WEBP-playtest
           path: |
-            /tmp/SaltAndLight-v0.3.4-webp-candidate.zip
+            /tmp/OfSaltAndEarth-v0.3.5-alpha.zip
             /tmp/COMMIT.txt
             /tmp/SHA256.txt
           retention-days: 7
