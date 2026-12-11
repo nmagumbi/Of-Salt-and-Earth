@@ -1,9 +1,8 @@
 local name, addon = ...
 local passages = addon.passages
-local db, frame, current, position, mode, searchBox, heading, body, scroll, page, note, noteScroll, prompt, status, mark
-local bookButton, chapterButton, testamentButton, verseBox, mini, content, settings, fontButton, opacityButton
-local matches, books, bookIndex, chapters, chapterIndex = {}, {}, 0, {}, 0
-local testament, loadingNote = 0, false
+local db, frame, current, position, mode, searchBox, heading, body, scroll, page
+local selectedVerse, mini, settings, fontButton, opacityButton
+local matches, books, byBook, byId, canonicalIndex = {}, {}, {}, {}, {}
 local translation = addon.translation or "KJV"
 local full = addon.fullBible == true
 local iconPath = "Interface\\AddOns\\SaltAndLight\\Icon"
@@ -53,10 +52,14 @@ local function init()
         end
         db.webpMigrated=true
     end
+    books,byBook,byId,canonicalIndex={},{},{},{}
     for _,p in ipairs(passages) do
         local b,c=p.ref:match("^(.-)%s+(%d+)")
         p.book=b=="Psalm" and "Psalms" or b; p.chapter=tonumber(c) or 1
+        if not byBook[p.book] then byBook[p.book]={}; books[#books+1]=p.book end
+        byBook[p.book][#byBook[p.book]+1]=p; byId[p.id]=p; canonicalIndex[p]=_
     end
+    table.sort(books,function(a,b) return (rank[a] or 99)<(rank[b] or 99) end)
     addon.journal.initialize(db,passages); addon.journal.configure(db)
     db.schemaVersion=SCHEMA_VERSION
     rejectionReason=nil
@@ -127,64 +130,61 @@ local function updateAppearance()
     fontButton:SetText("Text "..settings.font); opacityButton:SetText("Opacity "..math.floor(settings.opacity*100+.5).."%")
     resizePage()
 end
-local function syncSelectors() end
-local function buildBooks()
-    books={}; local seen={}
-    for _,p in ipairs(passages) do
-        local r=rank[p.book] or 99
-        if p.book and not seen[p.book] and (testament==0 or testament==1 and r<=39 or testament==2 and r>39) then seen[p.book]=true; books[#books+1]=p.book end
+local function scrollToVerse(verse)
+    if not current or not verse then return end
+    local n,total,found=0,0,false
+    for line in (current.text.."\n"):gmatch("([^\n]*)\n") do
+        local v=verseRecord(line)
+        if v then
+            total=total+1
+            if not found then if verseContains(v,verse) then found=true else n=n+1 end end
+        end
     end
-    table.sort(books,function(a,b) return (rank[a] or 99)<(rank[b] or 99) end)
-    bookIndex=0; chapters={}; chapterIndex=0
-end
-local function buildChapters()
-    chapters={}; local seen={}
-    for _,p in ipairs(passages) do if p.book==books[bookIndex] and not seen[p.chapter] then seen[p.chapter]=true; chapters[#chapters+1]=p.chapter end end
-    table.sort(chapters); chapterIndex=0
+    if found and total>1 then scroll:SetVerticalScroll(clamp(n/total*page:GetHeight(),0,math.max(0,page:GetHeight()-scroll:GetHeight()))) end
 end
 local function render(index,verse)
-    saveNote(); position=index or 1; current=matches[position]; loadingNote=true
-    if verseBox then verseBox:SetText(verse and tostring(verse) or "") end
+    position=index or 1; current=matches[position]; selectedVerse=verse
     if not current then
-        heading:SetText("No matching passages"); body:SetText("Choose a book or search for another passage."); mark:Disable(); status:SetText("No results")
+        heading:SetText("No matching passages"); body:SetText("Choose a book or search for another passage.")
     else
-        db.last=current.id; heading:SetText(plain(current.ref).."  |cffb7ab97"..translation.."|r"); body:SetText(renderText(current,verse)); mark:Enable(); mark:SetText(db.bookmarks[current.id] and "Remove bookmark" or "Bookmark passage"); status:SetText(mode=="Scripture" and "" or mode)
+        db.last=current.id
+        heading:SetText(plain(current.ref).."  |cffb7ab97"..translation.."|r")
+        body:SetText(renderText(current,verse))
     end
-    loadingNote=false; scroll:SetVerticalScroll(0); resizePage()
-    if verse and current then
-        -- Scroll approximately to the verse while keeping the actual verse number highlighted.
-        local n,total=0,0; local found=false
-        for line in (current.text.."\n"):gmatch("([^\n]*)\n") do local v=verseRecord(line); if v then total=total+1; if not found then if verseContains(v,verse) then found=true else n=n+1 end end end end
-        if found and total>1 then scroll:SetVerticalScroll(clamp(n/total*page:GetHeight(),0,math.max(0,page:GetHeight()-scroll:GetHeight()))) end
-    end
+    scroll:SetVerticalScroll(0); resizePage(); scrollToVerse(verse)
 end
 local function rebuild(preferred,verse)
-    saveNote(); local q=trim(searchBox:GetText() or ""):lower(); matches={}; local chosen=1
+    local q=trim(searchBox:GetText() or ""):lower()
+    matches={}; local chosen=1
     for _,p in ipairs(passages) do
-        local r=rank[p.book] or 99; local valid=(testament==0 or testament==1 and r<=39 or testament==2 and r>39) and (bookIndex==0 or p.book==books[bookIndex]) and (chapterIndex==0 or p.chapter==chapters[chapterIndex])
-        if mode=="Bookmarks" then valid=valid and db.bookmarks[p.id] elseif mode=="Study" and full then valid=valid and addon.studyIDs and addon.studyIDs[p.id] end
-        if valid and (q=="" or (p.ref.." "..(p.title or "").." "..p.text):lower():find(q,1,true)) then matches[#matches+1]=p; if p.id==preferred then chosen=#matches end end
+        if (mode~="Bookmarks" or db.bookmarks[p.id]) and (q=="" or (p.ref.." "..p.text):lower():find(q,1,true)) then
+            matches[#matches+1]=p
+            if p.id==preferred then chosen=#matches end
+        end
     end
     render(chosen,verse)
 end
-local tabs={}
 local function setMode(m,preferred,verse)
-    saveNote(); mode=m; testament=0; buildBooks(); syncSelectors(); searchBox:SetText(""); verseBox:SetText("")
-    for k,b in pairs(tabs) do if k==m then b:Disable() else b:Enable() end end
-    rebuild(preferred,verse)
+    mode=m; searchBox:SetText(""); rebuild(preferred,verse)
 end
 local function find()
-    local q=trim(searchBox:GetText() or ""); local b,c,v=q:match("^(.-)%s+(%d+):(%d+)$"); if not b then b,c=q:match("^(.-)%s+(%d+)$") end
+    local q=trim(searchBox:GetText() or "")
+    local b,c,v=q:match("^(.-)%s+(%d+):(%d+)$"); if not b then b,c=q:match("^(.-)%s+(%d+)$") end
     if b then
-        testament=0; buildBooks(); for i,x in ipairs(books) do if x:lower()==b:lower() or (x=="Psalms" and b:lower()=="psalm") then bookIndex=i; break end end
-        if bookIndex>0 then buildChapters(); for i,x in ipairs(chapters) do if x==tonumber(c) then chapterIndex=i; break end end end
-        if bookIndex>0 and chapterIndex>0 then searchBox:SetText(""); verseBox:SetText(v or ""); syncSelectors(); rebuild(nil,tonumber(v)); return end
+        for _,book in ipairs(books) do
+            if book:lower()==b:lower() or (book=="Psalms" and b:lower()=="psalm") then
+                for _,p in ipairs(byBook[book]) do
+                    if p.chapter==tonumber(c) then setMode("Scripture",p.id,tonumber(v)); return end
+                end
+                break
+            end
+        end
     end
-    syncSelectors(); rebuild()
+    mode="Scripture"; rebuild()
 end
 local function followingPassage(p)
-    -- Independent of the reader's search results and tabs.
-    for i,entry in ipairs(passages) do if entry==p then return passages[i+1] end end
+    local index=canonicalIndex[p]
+    return index and passages[index+1]
 end
 -- Follow only the active listening session, never reopen the reading window or
 -- override a deliberate move to a different chapter. No timer-based page turns.
@@ -202,14 +202,9 @@ addon.onSpeechCaption=function(p,segment)
             setMode("Scripture",p.id,speakingVerse)
         elseif frame:IsShown() then
             body:SetText(renderText(current,speakingVerse)); resizePage()
-            local n,total,found=0,0,false
-            for line in (current.text.."\n"):gmatch("([^\n]*)\n") do
-                local v=verseRecord(line)
-                if v then total=total+1; if not found then if verseContains(v,speakingVerse) then found=true else n=n+1 end end end
-            end
-            if found and total>1 then scroll:SetVerticalScroll(clamp(n/total*page:GetHeight(),0,math.max(0,page:GetHeight()-scroll:GetHeight()))) end
+            scrollToVerse(speakingVerse)
         end
-    elseif frame:IsShown() then body:SetText(renderText(current,verseBox and tonumber(verseBox:GetText()))); resizePage() end
+    elseif frame:IsShown() then body:SetText(renderText(current,selectedVerse)); resizePage() end
 end
 -- Daily verses are selected references, never independently transcribed words.
 local dailyRefs={
@@ -235,8 +230,9 @@ end
 local function dailyVerse(day)
     local choices={}
     for _,r in ipairs(dailyRefs) do
-        for _,p in ipairs(passages) do
-            if p.book.." "..p.chapter==r[1] then local v=record(p,r[2]); if v then choices[#choices+1]=v; break end end
+        local book,ch=r[1]:match("^(.-) (%d+)$")
+        for _,p in ipairs(byBook[book] or {}) do
+            if p.chapter==tonumber(ch) then local v=record(p,r[2]); if v then choices[#choices+1]=v; break end end
         end
     end
     if #choices==0 then return nil end
@@ -318,13 +314,11 @@ local function build()
     if UISpecialFrames then table.insert(UISpecialFrames,"SaltAndLightFrame") end
     -- Passage selector: choose book, then chapter. Search and secondary tools live in More.
     local nav=quietButton(frame,"Choose passage",230,12,-43,function()
-        local all={}; local seen={}
-        for _,p in ipairs(passages) do if not seen[p.book] then seen[p.book]=true; all[#all+1]=p.book end end
-        table.sort(all,function(a,b) return (rank[a] or 99)<(rank[b] or 99) end)
+        local all=books
         local selected=1; for i,b in ipairs(all) do if current and b==current.book then selected=i end end
         choose("Book",all,selected,function(n)
             local b=all[n]; local list,ids={},{}
-            for _,p in ipairs(passages) do if p.book==b then list[#list+1]=p.chapter; ids[#ids+1]=p.id end end
+            for _,p in ipairs(byBook[b]) do list[#list+1]=p.chapter; ids[#ids+1]=p.id end
             local ch=1; for i,v in ipairs(list) do if current and current.book==b and v==current.chapter then ch=i end end
             choose(b,list,ch,function(k) setMode("Scripture",ids[k]) end)
         end)
@@ -336,19 +330,12 @@ local function build()
     searchBox=input(searchPanel,238,22,-43); searchBox:SetScript("OnEnterPressed",function(self) self:ClearFocus(); searchPanel:Hide(); find() end)
     button(searchPanel,"Find",65,270,-43,function() searchBox:ClearFocus(); searchPanel:Hide(); find() end)
     searchPanel:Hide()
-    -- The verse entry remains internal so slash references and listen-from-verse retain behavior.
-    verseBox=input(frame,40,22,-111); verseBox:SetNumeric(true); verseBox:SetMaxLetters(3); verseBox:Hide()
-    mark=button(frame,"Bookmark passage",120,0,0,function()
-        if not current then return end
-        local id=current.id; db.bookmarks[id]=not db.bookmarks[id] or nil
-        if mode=="Bookmarks" then rebuild(id) else mark:SetText(db.bookmarks[id] and "Remove bookmark" or "Bookmark passage") end
-    end); mark:Hide()
     local more=quietButton(frame,"More",62,0,-43,function()
         local actions={"Find Scripture","Journal",current and db.bookmarks[current.id] and "Remove bookmark" or "Bookmark passage","Saved bookmarks","Reader settings","Return to reading","Resume listening","Verse of the day","Random verse","Listen continuously"}
         choose("More",actions,0,function(n)
             if n==1 then setMode("Scripture",db.last); searchPanel:Show(); searchBox:SetFocus()
             elseif n==2 then addon.journal.open(current,frame)
-            elseif n==3 and current then mark:GetScript("OnClick")()
+            elseif n==3 and current then local id=current.id; db.bookmarks[id]=not db.bookmarks[id] or nil; if mode=="Bookmarks" then rebuild(id) end
             elseif n==4 then setMode("Bookmarks",db.last)
             elseif n==5 then addon.toggleReaderSettings()
             elseif n==6 then setMode("Scripture",db.last)
@@ -365,7 +352,7 @@ local function build()
     body=label(page,"GameFontHighlight","",0,0); body:ClearAllPoints(); body:SetPoint("TOP",page,"TOP",0,0); body:SetWidth(590); body:SetJustifyH("LEFT"); body:SetJustifyV("TOP"); body:SetTextColor(.95,.92,.86); body:SetSpacing(6); body:SetWordWrap(true)
     local footer=CreateFrame("Frame",nil,frame); footer:SetPoint("BOTTOMLEFT",22,21); footer:SetPoint("BOTTOMRIGHT",-22,21); footer:SetHeight(28)
     local previous=quietButton(footer,"Previous",82,0,0,function()
-        if position>1 then render(position-1) elseif mode=="Scripture" and current then for i,p in ipairs(passages) do if p==current and i>1 then setMode("Scripture",passages[i-1].id); break end end end
+        if position>1 then render(position-1) elseif mode=="Scripture" and current then local i=canonicalIndex[current]; if i and i>1 then setMode("Scripture",passages[i-1].id) end end
     end)
     local next=quietButton(footer,"Next",82,0,0,function()
         if position<#matches then render(position+1) elseif mode=="Scripture" and current then local p=followingPassage(current); if p then setMode("Scripture",p.id) end end
@@ -373,12 +360,11 @@ local function build()
     local play=quietButton(footer,"Listen",96,0,0,function()
         if addon.speech then
             if addon.speech.isActive and addon.speech.isActive() then addon.speech.stop()
-            else addon.speech.listen(current,followingPassage,tonumber(verseBox:GetText())) end
+            else addon.speech.listen(current,followingPassage,selectedVerse) end
         end
     end); play:ClearAllPoints(); play:SetPoint("CENTER",footer,"CENTER",0,0)
     addon.onSpeechState=function(active) play:SetText(active and "Stop" or "Listen") end
     if addon.speech and addon.speech.isActive then addon.onSpeechState(addon.speech.isActive()) end
-    status=label(footer,"GameFontHighlightSmall","",90,-6); status:Hide()
     local options=CreateFrame("Frame",nil,UIParent,"BackdropTemplate"); options:SetSize(320,265); options:SetFrameStrata("DIALOG"); options:SetClampedToScreen(true); options:SetPoint("CENTER")
     options:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=24,insets={left=6,right=6,top=6,bottom=6}}); options:SetBackdropColor(.10,.075,.045,.98)
     label(options,"GameFontNormalLarge","Reader settings",18,-17)
@@ -400,7 +386,7 @@ local function build()
         local grip=CreateFrame("Button",nil,frame); grip:SetSize(18,18); grip:SetPoint("BOTTOMRIGHT",-6,6); grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up"); grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight"); grip:RegisterForDrag("LeftButton"); grip:SetScript("OnDragStart",function() frame:StartSizing("BOTTOMRIGHT") end); grip:SetScript("OnDragStop",function() frame:StopMovingOrSizing(); settings.width,settings.height=frame:GetWidth(),frame:GetHeight(); resizePage() end)
     end
     frame:SetScript("OnSizeChanged",function() resizePage() end); frame:SetScript("OnHide",function() saveNote(); if picker then picker:Hide() end; options:Hide(); searchPanel:Hide(); searchBox:ClearFocus() end)
-    updateAppearance(); buildBooks(); syncSelectors(); mode="Scripture"; frame:Hide()
+    updateAppearance(); mode="Scripture"; frame:Hide()
 end
 local function toggle(msg)
     if not db and not init() then return end; if not frame then build() end; msg=trim(msg or "")
@@ -437,4 +423,4 @@ local function diagnostics()
     print("Live test: open reader, use a synthetic note, bookmark, /reload, verify persistence. Diagnostics never print journal contents.")
 end
 SLASH_SALTANDLIGHT1="/saltlight"; SLASH_SALTANDLIGHT2="/bible"; SLASH_SALTANDLIGHT3="/ofsaltandearth"
-SlashCmdList.SALTANDLIGHT=function(msg) local cmd=trim(msg or ""):lower(); if cmd=="autoread" then if not db and not init() then return end; if not frame then build() end; if not current then setMode("Scripture",db.last) end; if current and addon.speech then settings.ttsContinuous=true; settings.followAudio=true; addon.speech.listen(current,followingPassage,tonumber(verseBox:GetText())) end; return end; if cmd=="daily" or cmd=="random" then if not db and not init() then return end; if not frame then build() end; frame:Show(); local v; if cmd=="daily" then local _,day=today(); if day then v=dailyVerse(day) end else v=randomVerse() end; openVerse(v); return end; if cmd=="resume" then if not db and not init() then return end; local r=settings.ttsResume; if type(r)=="table" then for _,p in ipairs(passages) do if p.id==r.id then addon.speech.listen(p,followingPassage,tonumber(tostring(r.verse):match("^%d+"))); return end end end; print("Of Salt and Earth: no saved narration position."); return end; if addon.speech and addon.speech.command(cmd,current,followingPassage,verseBox and tonumber(verseBox:GetText())) then return elseif cmd=="journal" then if db or init() then addon.journal.open(current,frame) end; return elseif cmd=="debug" or cmd=="test" then diagnostics(); return elseif cmd=="recover" or cmd=="recover confirm" then recover(cmd=="recover confirm"); return elseif cmd=="minimap" then if not db and not init() then return end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
+SlashCmdList.SALTANDLIGHT=function(msg) local cmd=trim(msg or ""):lower(); if cmd=="autoread" then if not db and not init() then return end; if not frame then build() end; if not current then setMode("Scripture",db.last) end; if current and addon.speech then settings.ttsContinuous=true; settings.followAudio=true; addon.speech.listen(current,followingPassage,selectedVerse) end; return end; if cmd=="daily" or cmd=="random" then if not db and not init() then return end; if not frame then build() end; frame:Show(); local v; if cmd=="daily" then local _,day=today(); if day then v=dailyVerse(day) end else v=randomVerse() end; openVerse(v); return end; if cmd=="resume" then if not db and not init() then return end; local r=settings.ttsResume; if type(r)=="table" and byId[r.id] and addon.speech then addon.speech.listen(byId[r.id],followingPassage,tonumber(tostring(r.verse):match("^%d+"))); return end; print("Of Salt and Earth: no saved narration position."); return end; if addon.speech and addon.speech.command(cmd,current,followingPassage,selectedVerse) then return elseif cmd=="journal" then if db or init() then addon.journal.open(current,frame) end; return elseif cmd=="debug" or cmd=="test" then diagnostics(); return elseif cmd=="recover" or cmd=="recover confirm" then recover(cmd=="recover confirm"); return elseif cmd=="minimap" then if not db and not init() then return end; buildMini(); if mini then settings.hideMinimap=not settings.hideMinimap; if settings.hideMinimap then mini:Hide() else mini:Show() end end else toggle(msg) end end
