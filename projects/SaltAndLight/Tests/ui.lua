@@ -54,7 +54,7 @@ function time() return math.floor(clock) end
 local addon={translation="WEBP",fullBible=true,passages={
     {id="j1",ref="John 1",text="1 First words.\n\n2 Next words."},
     {id="j2",ref="John 2",text="1 Second chapter."},
-    {id="p1",ref="Psalms 1",text="1 Psalm."},
+    {id="p1",ref="Psalms 23",text="1 Psalm.\n\n2 \n\n3 Other words."},
 }}
 SaltAndLightDB={bookmarks={j1=true},notes={j1="old reflection"}}
 assert(loadfile("SaltAndLight/Journal.lua"))("SaltAndLight",addon)
@@ -89,3 +89,43 @@ title:SetText(""); body:SetText(""); click("+ New",journal)
 assert(entries.Second.text=="Reflection two")
 journal:Hide()
 print("Reader construction, navigation, journal autosave, multiple entries and preservation passed")
+
+-- Daily and random verse actions use exact source records and preserve the full reader.
+function date(fmt) if fmt=="%Y-%m-%d" then return "2026-12-11" elseif fmt=="%Y" then return "2026" elseif fmt=="%j" then return "345" end end
+local daily=assert(addon.verseSelection.daily(1))
+assert(daily.passage.id=="p1" and daily.text=="Psalm." and daily.verse=="1")
+for i=1,60 do
+    local v=assert(addon.verseSelection.random())
+    assert(v.text:match("%S") and v.passage.text:find(v.verse.." "..v.text,1,true))
+end
+SlashCmdList.SALTANDLIGHT("daily"); assert(SaltAndLightDB.last=="p1")
+SlashCmdList.SALTANDLIGHT("random"); assert(SaltAndLightFrame:IsShown())
+-- A continuous speech chapter follows only while the reader is following that session.
+SlashCmdList.SALTANDLIGHT("John 1")
+addon.onSpeechCaption(addon.passages[1],{verse="1",lastVerse="2"})
+addon.onSpeechCaption(addon.passages[2],{verse="1"})
+assert(SaltAndLightDB.last=="j2")
+SlashCmdList.SALTANDLIGHT("John 1")
+addon.onSpeechCaption(addon.passages[3],{verse="1"})
+assert(SaltAndLightDB.last=="j1")
+addon.onSpeechCaption(nil)
+SaltAndLightDB.settings.followAudio=false
+addon.onSpeechCaption(addon.passages[1],{verse="1"})
+addon.onSpeechCaption(addon.passages[2],{verse="1"})
+assert(SaltAndLightDB.last=="j1")
+addon.onSpeechCaption(nil)
+-- Daily verse login is local, once per day, including repeated PLAYER_LOGIN on reload.
+local loader
+for _,obj in ipairs(objects) do if obj.scripts.OnEvent then loader=obj; break end end
+assert(loader)
+local originalPrint=print; local logs={}
+print=function(msg) logs[#logs+1]=msg end
+loader.scripts.OnEvent(loader,"PLAYER_LOGIN")
+assert(#logs==1 and logs[1]:find("Psalm.",1,true))
+loader.scripts.OnEvent(loader,"PLAYER_LOGIN")
+assert(#logs==1)
+SaltAndLightDB.settings.dailySeen=nil; SaltAndLightDB.settings.dailyVerse=false
+loader.scripts.OnEvent(loader,"PLAYER_LOGIN")
+assert(#logs==1)
+print=originalPrint
+print("Daily, random, login suppression and audio chapter follow tests passed")
