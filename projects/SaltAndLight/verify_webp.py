@@ -1,7 +1,7 @@
 """Independent comparison of candidate Lua data with the official VPL archive.
 Requires Python 3 and a Lua 5.1 interpreter. This check is not publication approval.
 """
-import argparse, hashlib, re, subprocess, tempfile, zipfile
+import argparse, hashlib, re, struct, subprocess, tempfile, zipfile
 from collections import defaultdict
 from pathlib import Path
 from build import ALIASES, BOOKS
@@ -54,6 +54,35 @@ def verify(archive, candidate, lua, expected_sha):
         if digest not in notice or hashlib.sha256(source).hexdigest() not in notice:
             raise ValueError("Source digest missing in notice")
         toc = z.read("SaltAndLight/SaltAndLight.toc").decode()
+        # Exact allowlist above excludes nested archives, root files, dev tools and private data.
+        metadata = {}
+        load_order = []
+        for line in toc.splitlines():
+            line = line.strip()
+            if line.startswith("##"):
+                key, sep, value = line[2:].partition(":")
+                if not sep or key.strip() in metadata:
+                    raise ValueError("Invalid or duplicate TOC metadata")
+                metadata[key.strip()] = value.strip()
+            elif line and not line.startswith("#"):
+                load_order.append(line)
+        if load_order != ["Data.lua", "Speech.lua", "Journal.lua", "Core.lua"]:
+            raise ValueError("TOC load order or missing script mismatch")
+        if metadata.get("Interface") != "16001" or metadata.get("SavedVariables") != "SaltAndLightDB, SaltAndLightRecoveryDB":
+            raise ValueError("TOC interface or persistence identity mismatch")
+        if metadata.get("Title") != "Of Salt and Earth" or not re.fullmatch(r"\d+\.\d+\.\d+-webp-candidate", metadata.get("Version", "")):
+            raise ValueError("TOC branding or version mismatch")
+        if metadata.get("IconTexture") != r"Interface\AddOns\SaltAndLight\Icon":
+            raise ValueError("TOC icon reference mismatch")
+        if "Permission is hereby granted" not in z.read("SaltAndLight/LICENSE").decode():
+            raise ValueError("MIT license missing")
+        icon = z.read("SaltAndLight/Icon.tga")
+        if len(icon)<18:
+            raise ValueError("Truncated icon header")
+        _, cmap, image_type, _, _, _, _, _, width, height, depth, _ = struct.unpack("<BBBHHBHHHHBB", icon[:18])
+        if cmap != 0 or image_type not in (2,10) or depth not in (24,32) or not (0<width<=1024 and 0<height<=1024) or width & (width-1) or height & (height-1):
+            raise ValueError("Unsupported TGA icon structure")
+        scripts = {name:z.read("SaltAndLight/"+name) for name in load_order}
         readme = z.read("SaltAndLight/README.txt").decode()
         if "## Title: Of Salt and Earth" not in toc or "KJV" in toc or "KJV" in readme or "Of Salt and Earth" not in readme:
             raise ValueError("Candidate branding or translation notice mismatch")
@@ -84,11 +113,17 @@ end
         payload.write_bytes(data)
         speech = Path(d)/"Speech.lua"
         speech.write_bytes(narration)
+        for name, source_bytes in scripts.items():
+            script_path=Path(d)/name
+            script_path.write_bytes(source_bytes)
+            # Compile every packaged script without executing game APIs.
+            subprocess.run([lua, "-e", "assert(loadfile(os.getenv('ADDON_SCRIPT')))",], env={**__import__("os").environ,"ADDON_SCRIPT":str(script_path)}, check=True, capture_output=True, timeout=30)
         result = subprocess.run([lua, str(reader), str(payload), str(speech)], check=True, capture_output=True, timeout=120)
     wanted = "".join(expected).encode("utf-8")
     if result.stdout != wanted:
         # Do not print Scripture or private information in CI logs.
         raise ValueError("Generated Lua chapter/verse identifiers or text differ from the official source")
+    print("Verified one SaltAndLight root, exact TOC/load order, saved data identity, icon header, license and all packaged Lua syntax")
     print(f"Verified 66 books, 1189 chapters, {len(seen)} verse records; all chapter narration inputs preserve source words")
     print(f"Source archive SHA-256: {digest}")
     print(f"Candidate SHA-256: {hashlib.sha256(candidate.read_bytes()).hexdigest()}")
