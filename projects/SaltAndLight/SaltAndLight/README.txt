@@ -1,0 +1,5 @@
+SALT & LIGHT 0.2.0-alpha | WoW Forever | Interface 16001
+Install: Exit WoW, extract the ZIP, replace Interface/AddOns/SaltAndLight with the extracted SaltAndLight directory. Keep your WTF folder (it contains your notes/bookmarks). Back it up before testing. Enable the addon on character select.
+/bible or /saltlight opens/closes the reader. /bible John 13:34 jumps to a matching reading; /bible shepherd searches; /bible minimap toggles the minimap icon.
+Click Testament, Book and Chapter buttons to cycle through available readings. Enter verse number and click Verse to highlight and approximately scroll to it. Tabs show Scripture, Study, Bookmarks and Journal. Text, Opacity and Size buttons cycle settings; drag lower-right corner to resize. Drag title bar to move; drag minimap icon to reposition, right-click it to hide.
+Alpha: seven KJV selections from the tested v0.1.0; complete WEBP source archive could not be retrieved. Not for public distribution yet. KJV public-domain status varies by jurisdiction. No telemetry or automatic chat broadcasts. Notes are local and retain original IDs. The mock tests are not a substitute for a live Forever playtest.

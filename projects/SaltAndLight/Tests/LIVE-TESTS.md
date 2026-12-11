@@ -1,5 +1,5 @@
-# Live test checklist
+# Live tests
 
-v0.1.0: owner reported PASS for addon recognition, /bible, previous/next, search, bookmarks, daily reading, notes surviving /reload, and no Lua errors.
+2026-12-09 v0.1.0: Nicholas reported 8/8 PASS (recognition, /bible, previous/next, search, bookmarks, daily reading, notes after /reload, no Lua errors). Exact commit SHA and client build were not recorded; historical owner report only, not independently reproduced.
 
-v0.2.0 pending: load without errors; preserve existing notes/bookmarks; minimap opens and moves; four tabs; selectors; verse highlighting; font and opacity; resizing; position and settings survive /reload. Full WEBP build: verify coverage, exact wording, search performance, migration and memory usage.
+v0.2.0 and v0.2.1-alpha: live tests pending. Use [record template](RECORD-TEMPLATE.md) with exact commit SHA, artifact SHA-256, client build, date, results and reproduction steps. Report errors without private notes or credentials. Full WEBP: coverage, actual displayed text, search performance, migration and memory checks. Automated tests cover limited synthetic behavior and cannot certify client API compatibility.

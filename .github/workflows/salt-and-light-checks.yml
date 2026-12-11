@@ -1,0 +1,103 @@
+name: Of Salt and Earth checks
+on:
+  pull_request:
+  push:
+    branches: [main, 'review/**']
+  workflow_dispatch:
+    inputs:
+      official_sha256:
+        description: Independently retrieved official WEBP archive SHA-256 (optional for basic checks)
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  alpha:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/SaltAndLight
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Lua syntax
+        run: |
+          luac5.1 -p SaltAndLight/Core.lua
+          luac5.1 -p SaltAndLight/Data.lua
+          luac5.1 -p Tests/schema.lua
+          luac5.1 -p SaltAndLight/Speech.lua
+          luac5.1 -p Tests/speech.lua
+          luac5.1 -p SaltAndLight/Journal.lua
+          luac5.1 -p Tests/journal.lua
+          luac5.1 -p Tests/ui.lua
+      - name: Database migration checks
+        run: lua5.1 Tests/schema.lua
+      - name: Journal model tests
+        run: lua5.1 Tests/journal.lua
+      - name: Reader and journal interaction smoke test
+        run: lua5.1 Tests/ui.lua
+      - name: Narration sequence tests
+        run: lua5.1 Tests/speech.lua
+      - name: Synthetic importer tests
+        run: python3 -m unittest discover -s Tests -p 'test_*.py'
+  official-webp:
+    if: github.event_name == 'workflow_dispatch' && inputs.official_sha256 != ''
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/SaltAndLight
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Retrieve official WEBP and verify pinned checksum
+        env:
+          EXPECTED_SHA: ${{ inputs.official_sha256 }}
+        run: |
+          set -eu
+          printf '%s' "$EXPECTED_SHA" | grep -Eq '^[a-fA-F0-9]{64}$'
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 https://ebible.org/Scriptures/engwebp_vpl.zip -o /tmp/engwebp_vpl.zip
+          python3 -c 'import hashlib,os,pathlib; assert hashlib.sha256(pathlib.Path("/tmp/engwebp_vpl.zip").read_bytes()).hexdigest()==os.environ["EXPECTED_SHA"].lower()'
+      - name: Build and independently compare candidate
+        env:
+          EXPECTED_SHA: ${{ inputs.official_sha256 }}
+        run: |
+          python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip --sha256 "$EXPECTED_SHA"
+          python3 verify_webp.py /tmp/engwebp_vpl.zip /tmp/candidate.zip --sha256 "$EXPECTED_SHA"
+  official-webp-smoke:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/SaltAndLight
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua 5.1
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+      - name: Retrieve official archive for smoke comparison only
+        run: |
+          set -eu
+          curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 https://ebible.org/Scriptures/engwebp_vpl.zip -o /tmp/engwebp_vpl.zip
+          date -u
+          sha256sum /tmp/engwebp_vpl.zip
+          python3 -m zipfile -l /tmp/engwebp_vpl.zip
+          SHA=ffb3e9cfce107c8f4bda16cb9bdd8e384251ba6b9f705eedfe90a9ae80e1c6ff
+          python3 build.py /tmp/engwebp_vpl.zip --out /tmp/candidate.zip --sha256 "$SHA"
+          python3 verify_webp.py /tmp/engwebp_vpl.zip /tmp/candidate.zip --sha256 "$SHA"
+          echo "Smoke check against previously observed official archive digest only: independent pin confirmation, human review and live tests still required. No release uploaded."
+      - name: Record candidate metadata
+        run: |
+          mv /tmp/candidate.zip /tmp/OfSaltAndEarth-v0.3.5-alpha.zip
+          git rev-parse HEAD > /tmp/COMMIT.txt
+          sha256sum /tmp/OfSaltAndEarth-v0.3.5-alpha.zip > /tmp/SHA256.txt
+      - name: Upload development candidate for owner playtest
+        uses: actions/upload-artifact@v4
+        with:
+          name: SaltAndLight-WEBP-playtest
+          path: |
+            /tmp/OfSaltAndEarth-v0.3.5-alpha.zip
+            /tmp/COMMIT.txt
+            /tmp/SHA256.txt
+          retention-days: 7
+          if-no-files-found: error
